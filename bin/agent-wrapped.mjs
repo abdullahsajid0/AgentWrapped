@@ -1038,11 +1038,11 @@ function parseFlags(argv) {
 }
 function printHelp() {
   console.log(`
-AgentWrapped (AgentPass 2026) \u2014 100% Local AI Agents Wrapped Scanner
+AgentWrapped 2026 \u2014 100% Local AI Agents Wrapped Scanner
 Repo: https://github.com/abdullahsajid0/AgentWrapped
 
 Usage:
-  npx -y github:abdullahsajid0/AgentWrapped [options]
+  npx @abdullahsajid0/agent-wrap@latest [options]
 
 Options:
   --year <YYYY>         Target calendar year (default: 2026)
@@ -1211,14 +1211,26 @@ async function run() {
   const sessionSalt = randomBytes(16).toString("hex");
   const allEvents = [];
   const activeAdapters = flags.agentsFilter ? TIER_1_ADAPTERS.filter((a) => flags.agentsFilter.has(a.id)) : TIER_1_ADAPTERS;
+  const useColor = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+  const c = {
+    bold: (s) => useColor ? `\x1B[1m${s}\x1B[0m` : s,
+    dim: (s) => useColor ? `\x1B[2m${s}\x1B[0m` : s,
+    green: (s) => useColor ? `\x1B[32m${s}\x1B[0m` : s,
+    cyan: (s) => useColor ? `\x1B[36m${s}\x1B[0m` : s,
+    yellow: (s) => useColor ? `\x1B[33m${s}\x1B[0m` : s
+  };
   if (!flags.jsonOut) {
-    console.log(`
-AgentWrapped ${flags.year} \u2014 100% Local AI Agent Scanner`);
-    console.log("Read-only scan \xB7 Zero prompts or code leave your machine\n");
+    console.log("");
+    console.log(c.bold(`  AgentWrapped ${flags.year}`) + c.dim("  \xB7  100% Local AI Coding Agent Scanner"));
+    console.log(c.dim("  Read-only scan \xB7 Prompts, code diffs, and API keys never leave your device\n"));
   }
+  let grandTotalTokens = 0;
+  let activeAgentCount = 0;
+  const activeDaySet = /* @__PURE__ */ new Set();
   for (const adapter of activeAdapters) {
     const sources = await adapter.discoverSources(process.env, process.platform);
     let count = 0;
+    let agentTokens = 0;
     for await (const ev of adapter.parse(sources, {
       sinceMs: flags.sinceMs,
       untilMs: flags.untilMs,
@@ -1228,11 +1240,19 @@ AgentWrapped ${flags.year} \u2014 100% Local AI Agent Scanner`);
     })) {
       allEvents.push(ev);
       count += 1;
+      agentTokens += ev.freshInputTokens + ev.cacheReadTokens + ev.cacheCreateTokens + ev.outputTokens;
+      activeDaySet.add(new Date(ev.timestampMs).toISOString().slice(0, 10));
     }
+    grandTotalTokens += agentTokens;
+    if (count > 0) activeAgentCount += 1;
     if (!flags.jsonOut) {
-      console.log(
-        `  [${count > 0 ? "OK" : "--"}] ${adapter.displayName.padEnd(20)} ${String(count).padStart(6)} turns  (${sources.length} sources)`
-      );
+      const badge = count > 0 ? c.green("\u25CF") : c.dim("\u25CB");
+      const name = count > 0 ? c.bold(adapter.displayName.padEnd(20)) : c.dim(adapter.displayName.padEnd(20));
+      const turns = `${String(count).padStart(6)} turns`;
+      const tokStr = count > 0 ? formatCompact(agentTokens).padStart(8) : "       \u2014";
+      const srcStr = `${sources.length} ${sources.length === 1 ? "source" : "sources"}`;
+      const row = `  ${badge} ${name}  ${turns}  ${tokStr}  ${c.dim(`(${srcStr})`)}`;
+      console.log(count > 0 ? row : c.dim(row));
     }
   }
   const records = allEvents.map(toSessionRecord);
@@ -1253,18 +1273,25 @@ AgentWrapped ${flags.year} \u2014 100% Local AI Agent Scanner`);
     }
     return;
   }
+  console.log("");
+  if (records.length > 0) {
+    console.log(
+      `  ${c.cyan("Summary:")} ${c.bold(formatCompact(grandTotalTokens))} tokens across ${c.bold(String(activeDaySet.size))} active days and ${c.bold(String(activeAgentCount))} ${activeAgentCount === 1 ? "agent" : "agents"}`
+    );
+  } else {
+    console.log(c.yellow(`  No ${flags.year} agent logs found in default local folders.`));
+  }
   if (flags.outFile) {
     fs3.writeFileSync(flags.outFile, JSON.stringify(payload, null, 2), "utf8");
-    console.log(`
-Saved sanitized summary (${records.length} turns) -> ${flags.outFile}`);
+    console.log(`  ${c.dim("Saved JSON:")} ${flags.outFile}
+`);
     return;
   }
   const savedPath = resolveDefaultOutputPath(flags.year);
   fs3.writeFileSync(savedPath, JSON.stringify(payload, null, 2), "utf8");
-  console.log(`
-Saved sanitized ${flags.year} dataset (${records.length} turns) -> ${savedPath}`);
+  console.log(`  ${c.dim("Saved JSON:")} ${savedPath}`);
   if (flags.htmlOut || !flags.openBrowser) {
-    console.log("Drop this file into AgentWrapped 2026 (Upload JSON) to open your interactive Wrapped.\n");
+    console.log(c.dim("  Drop this file into AgentWrapped 2026 (Upload) to view your Wrapped.\n"));
     return;
   }
   const hasBuiltWebApp = fs3.existsSync(path3.join(DIST_DIR, "index.html"));
@@ -1315,10 +1342,10 @@ Saved sanitized ${flags.year} dataset (${records.length} turns) -> ${savedPath}`
     if (!addr || typeof addr === "string") return;
     const url = `http://127.0.0.1:${addr.port}/#token=${runToken}`;
     console.log(`
-Local preview ready (127.0.0.1 only, zero cloud upload):`);
-    console.log(`  ${url}
+  ${c.green("Opening Wrapped in your browser:")}`);
+    console.log(`  ${c.cyan(url)}
 `);
-    console.log("Drop the saved JSON into the web app anytime, or press Ctrl+C to stop.");
+    console.log(c.dim("  Localhost only (127.0.0.1) \xB7 Press Ctrl+C to stop preview.\n"));
     resetIdle(server);
     openUrlInBrowser(url);
   });
