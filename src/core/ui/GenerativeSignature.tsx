@@ -1,46 +1,52 @@
 import type { AggregatedStats, AgentId } from '../models/domain';
 
 export const WRAPPED_AGENT_PALETTE: Record<AgentId, string> = {
-  antigravity: '#3B82F6', // electric cobalt
-  codex: '#10B981',       // crisp emerald
-  'claude-code': '#FF5526', // vermilion signal
-  'gemini-cli': '#60A5FA', // sky blue
-  cursor: '#F59E0B',      // warm amber
-  opencode: '#A855F7',    // editorial violet
-  windsurf: '#14B8A6',    // deep teal
-  aider: '#EC4899',       // magenta ink
-  custom: '#A1A1AA',      // neutral zinc
+  antigravity: '#1841C4', // ultramarine cobalt
+  codex: '#126E4D',       // botanical emerald
+  'claude-code': '#E03E26', // print vermilion
+  'gemini-cli': '#2563EB', // editorial blue
+  cursor: '#C47F08',      // ochre marigold
+  opencode: '#7C3AED',    // iris ink
+  windsurf: '#0F766E',    // deep teal
+  aider: '#BE185D',       // carmine ink
+  custom: '#57534E',      // stone ink
+};
+
+export interface SculptureTheme {
+  surfaceBg: string;
+  primaryInk: string;
+  secondaryInk: string;
+  accent: string;
+  accentAlt: string;
+}
+
+const DEFAULT_THEME: SculptureTheme = {
+  surfaceBg: '#1841C4',
+  primaryInk: '#FFFFFF',
+  secondaryInk: 'rgba(255,255,255,0.55)',
+  accent: '#FFD147',
+  accentAlt: '#F04E37',
 };
 
 /**
- * Generates a unique, deterministic radial acoustic/orbital graphic driven
- * directly by the user's 24-hour rhythm, 12-month velocity, and top-agent palette.
- * Every developer gets a distinct visual fingerprint with zero generic stock art.
+ * Deterministic risograph-inspired radial data sculpture driven by
+ * the user's 24-hour coding rhythm, 12-month velocity, and agent proportions.
  */
 export function TokenSignatureSculpture({
   stats,
+  theme = DEFAULT_THEME,
   className = 'w-full h-full',
 }: {
   stats: AggregatedStats;
+  theme?: SculptureTheme;
   className?: string;
 }) {
-  const leadColor = stats.agents[0]
-    ? WRAPPED_AGENT_PALETTE[stats.agents[0].agent]
-    : '#FF5526';
-  const secondColor = stats.agents[1]
-    ? WRAPPED_AGENT_PALETTE[stats.agents[1].agent]
-    : '#3B82F6';
-  const thirdColor = stats.agents[2]
-    ? WRAPPED_AGENT_PALETTE[stats.agents[2].agent]
-    : '#10B981';
-
   const maxHour = Math.max(1, ...stats.hourly.map((h) => h.totalTokens));
   const maxMonth = Math.max(1, ...stats.monthly.map((m) => m.totalTokens));
 
   const cx = 200;
   const cy = 200;
 
-  // Build smooth closed polar waveform from 24 hourly buckets
   const buildPolarPath = (
     values: number[],
     maxVal: number,
@@ -84,22 +90,21 @@ export function TokenSignatureSculpture({
     stats.hourly.map((h) => h.totalTokens),
     maxHour,
     92,
-    78
+    76
   );
   const midWave = buildPolarPath(
     stats.monthly.map((m) => m.totalTokens),
     maxMonth,
-    66,
-    58,
+    68,
+    52,
     Math.PI / 12
   );
 
-  // 24 radial frequency rays scaled by hourly volume
   const rays = stats.hourly.map((h, i) => {
     const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
     const ratio = h.totalTokens / maxHour;
     const r1 = 56;
-    const r2 = 64 + ratio * 106;
+    const r2 = 64 + ratio * 104;
     return {
       key: h.hour,
       x1: cx + Math.cos(angle) * r1,
@@ -107,26 +112,28 @@ export function TokenSignatureSculpture({
       x2: cx + Math.cos(angle) * r2,
       y2: cy + Math.sin(angle) * r2,
       isPeak: h.hour === stats.peakHour,
-      opacity: 0.22 + ratio * 0.72,
+      opacity: 0.28 + ratio * 0.65,
     };
   });
 
-  // Agent share arcs along inner orbit
   let cursorAngle = -Math.PI / 2;
-  const agentArcs = stats.agents.slice(0, 5).map((a) => {
-    const sweep = Math.max(0.12, (a.sharePct / 100) * Math.PI * 2 - 0.06);
+  const agentArcs = stats.agents.slice(0, 5).map((a, idx) => {
+    const sweep = Math.max(0.14, (a.sharePct / 100) * Math.PI * 2 - 0.08);
     const start = cursorAngle;
     const end = cursorAngle + sweep;
-    cursorAngle = end + 0.06;
+    cursorAngle = end + 0.08;
     const r = 49;
     const x1 = cx + Math.cos(start) * r;
     const y1 = cy + Math.sin(start) * r;
     const x2 = cx + Math.cos(end) * r;
     const y2 = cy + Math.sin(end) * r;
     const largeArc = sweep > Math.PI ? 1 : 0;
+    const arcColor =
+      idx === 0 ? theme.accent : idx === 1 ? theme.accentAlt : theme.primaryInk;
     return {
       id: a.agent,
-      color: WRAPPED_AGENT_PALETTE[a.agent],
+      color: arcColor,
+      opacity: idx >= 2 ? 0.65 : 1,
       d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`,
     };
   });
@@ -138,29 +145,17 @@ export function TokenSignatureSculpture({
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role="img"
-      aria-label="Generative 2026 token velocity graphic derived from your coding hours and agent mix"
+      aria-label="Generative 2026 coding rhythm artwork derived from your hourly and monthly telemetry"
     >
-      <defs>
-        <radialGradient id="aw-aura-a" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stopColor={leadColor} stopOpacity="0.65" />
-          <stop offset="65%" stopColor={secondColor} stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#09090B" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="aw-stroke-grad" x1="0" y1="0" x2="400" y2="400" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={leadColor} />
-          <stop offset="50%" stopColor={secondColor} />
-          <stop offset="100%" stopColor={thirdColor} />
-        </linearGradient>
-      </defs>
+      {/* Crisp orbital hairlines */}
+      <circle cx={cx} cy={cy} r="172" stroke={theme.primaryInk} strokeOpacity="0.14" strokeWidth="1" strokeDasharray="3 5" />
+      <circle cx={cx} cy={cy} r="118" stroke={theme.primaryInk} strokeOpacity="0.12" strokeWidth="1" />
 
-      {/* Atmospheric sculpted radial glow */}
-      <circle cx={cx} cy={cy} r="185" fill="url(#aw-aura-a)" />
+      {/* Outer hourly print wave */}
+      <path d={outerWave} fill={theme.accent} fillOpacity="0.22" stroke={theme.accent} strokeWidth="2.25" />
 
-      {/* Outer waveform fill & contour */}
-      <path d={outerWave} fill={leadColor} fillOpacity="0.16" stroke="url(#aw-stroke-grad)" strokeWidth="1.75" />
-
-      {/* Mid monthly rhythm wave */}
-      <path d={midWave} fill={secondColor} fillOpacity="0.22" stroke="#FAFAFA" strokeOpacity="0.35" strokeWidth="1.25" />
+      {/* Mid monthly harmonic contour */}
+      <path d={midWave} fill={theme.accentAlt} fillOpacity="0.18" stroke={theme.primaryInk} strokeOpacity="0.7" strokeWidth="1.4" />
 
       {/* 24-hour radial ticks */}
       {rays.map((ray) => (
@@ -170,20 +165,21 @@ export function TokenSignatureSculpture({
           y1={ray.y1.toFixed(1)}
           x2={ray.x2.toFixed(1)}
           y2={ray.y2.toFixed(1)}
-          stroke={ray.isPeak ? '#FAFAFA' : leadColor}
-          strokeWidth={ray.isPeak ? 2.8 : 1.35}
+          stroke={ray.isPeak ? theme.primaryInk : theme.accent}
+          strokeWidth={ray.isPeak ? 3 : 1.5}
           strokeOpacity={ray.isPeak ? 1 : ray.opacity}
           strokeLinecap="round"
         />
       ))}
 
-      {/* Inner core & agent proportion arcs */}
-      <circle cx={cx} cy={cy} r="43" fill="#09090B" />
+      {/* Inner core & proportional agent arcs */}
+      <circle cx={cx} cy={cy} r="43" fill={theme.surfaceBg} />
       {agentArcs.map((arc) => (
         <path
           key={arc.id}
           d={arc.d}
           stroke={arc.color}
+          strokeOpacity={arc.opacity}
           strokeWidth="4.5"
           strokeLinecap="round"
         />
@@ -193,15 +189,16 @@ export function TokenSignatureSculpture({
 }
 
 /**
- * Clean architectural area ribbon charting 12-month token velocity
- * with zero gridline clutter.
+ * Clean full-width editorial velocity curve charting 12-month token volume.
  */
 export function VelocityHorizonRibbon({
   monthly,
-  accentHex = '#FF5526',
+  accentHex = '#E03E26',
+  labelColor = '#6B665E',
 }: {
   monthly: AggregatedStats['monthly'];
   accentHex?: string;
+  labelColor?: string;
 }) {
   const width = 640;
   const height = 140;
@@ -228,8 +225,8 @@ export function VelocityHorizonRibbon({
   }
 
   const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
-
   const peakPt = points.find((pt) => pt.isPeak);
+  const gradId = `aw-ribbon-${accentHex.replace('#', '')}`;
 
   return (
     <div className="w-full">
@@ -242,12 +239,12 @@ export function VelocityHorizonRibbon({
           aria-label="Monthly token velocity curve from January to December 2026"
         >
           <defs>
-            <linearGradient id="aw-ribbon-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={accentHex} stopOpacity="0.45" />
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={accentHex} stopOpacity="0.28" />
               <stop offset="100%" stopColor={accentHex} stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          <path d={areaPath} fill="url(#aw-ribbon-fill)" />
+          <path d={areaPath} fill={`url(#${gradId})`} />
           <path
             d={linePath}
             fill="none"
@@ -269,7 +266,10 @@ export function VelocityHorizonRibbon({
           />
         )}
       </div>
-      <div className="mt-2 flex justify-between font-mono text-[11px] text-zinc-500">
+      <div
+        className="mt-2 flex justify-between font-mono text-[11px]"
+        style={{ color: labelColor }}
+      >
         {monthly.map((m) => (
           <span key={m.monthIndex}>{m.label.slice(0, 1)}</span>
         ))}

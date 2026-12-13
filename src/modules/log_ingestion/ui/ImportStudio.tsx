@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AGENT_CATALOG,
-  ALL_AGENT_IDS,
   type AgentId,
+  type AggregatedStats,
   type ImportSource,
   type SessionRecord,
 } from '../../../core/models/domain';
@@ -12,10 +12,23 @@ import {
   SCANNABLE_AGENTS,
 } from '../logic/collectorScript';
 import { PROJECT_META } from '../../../core/config/projectMeta';
-import { Check, Copy, Trash2 } from 'lucide-react';
+import { buildTailoredCliCommand } from '../../social_share';
+import { SessionLedgerView } from '../../session_ledger';
+import { cleanModelDisplayName } from '../../../core/telemetry';
+import { formatCompactTokens, formatPercent } from '../../../core/utils/formatters';
+import {
+  VelocityHorizonRibbon,
+  WRAPPED_AGENT_PALETTE,
+} from '../../../core/ui/GenerativeSignature';
+import { AgentIcon } from '../../../core/ui/AgentIcons';
+import { ArrowLeft, Check, Copy, Play, Trash2 } from 'lucide-react';
 
 interface ImportStudioProps {
   sources: readonly ImportSource[];
+  records: readonly SessionRecord[];
+  stats: AggregatedStats;
+  hideCosts: boolean;
+  onToggleHideCosts: () => void;
   onAddParsedSource: (source: ImportSource, records: SessionRecord[]) => void;
   onToggleSource: (sourceId: string) => void;
   onRemoveSource: (sourceId: string) => void;
@@ -25,10 +38,12 @@ interface ImportStudioProps {
   onViewStory: () => void;
 }
 
-type ExtraInputMode = 'manual' | 'paste';
-
 export function ImportStudio({
   sources,
+  records,
+  stats,
+  hideCosts,
+  onToggleHideCosts,
   onAddParsedSource,
   onToggleSource,
   onRemoveSource,
@@ -37,237 +52,182 @@ export function ImportStudio({
   onViewOverview,
   onViewStory,
 }: ImportStudioProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const folderInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [isDragging, setIsDragging] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
-    null
-  );
-
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>(() =>
     SCANNABLE_AGENTS.map((a) => a.id)
   );
-  const [useGithubMirror, setUseGithubMirror] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [cmdSource, setCmdSource] = useState<'npx' | 'github'>('npx');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [showManual, setShowManual] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const [rawPaste, setRawPaste] = useState('');
 
-  const [showExtraInput, setShowExtraInput] = useState(false);
-  const [extraMode, setExtraMode] = useState<ExtraInputMode>('manual');
-  const [pasteText, setPasteText] = useState('');
-  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [manualAgent, setManualAgent] = useState<AgentId>('claude-code');
+  const [manualModel, setManualModel] = useState('claude-opus-4.6');
+  const [manualInputM, setManualInputM] = useState('12.5');
+  const [manualOutputM, setManualOutputM] = useState('2.8');
+  const [manualCachedM, setManualCachedM] = useState('8.2');
+  const [manualSessions, setManualSessions] = useState('42');
 
-  const [manualAgent, setManualAgent] = useState<AgentId>('antigravity');
-  const [manualModel, setManualModel] = useState('gemini-3.1-pro');
-  const [manualProject, setManualProject] = useState('my-2026-project');
-  const [manualDate, setManualDate] = useState('2026-12-01');
-  const [manualInput, setManualInput] = useState('1200000');
-  const [manualOutput, setManualOutput] = useState('210000');
-  const [manualCached, setManualCached] = useState('780000');
-  const [manualSessions, setManualSessions] = useState('12');
-  const [manualError, setManualError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  const oneLineCommand = useMemo(() => {
-    const base = useGithubMirror ? PROJECT_META.npxGithubCommand : PROJECT_META.npxPrimaryCommand;
-    if (selectedAgents.length === 0 || selectedAgents.length >= SCANNABLE_AGENTS.length) {
-      return base;
-    }
-    return `${base} --agents ${selectedAgents.join(',')}`;
-  }, [selectedAgents, useGithubMirror]);
-
-  const activeRecordsCount = useMemo(
-    () => sources.filter((s) => s.enabled).reduce((acc, s) => acc + s.recordCount, 0),
-    [sources]
+  const cliCommand = useMemo(
+    () =>
+      buildTailoredCliCommand({
+        source: cmdSource,
+        selectedAgents,
+        allAgentCount: SCANNABLE_AGENTS.length,
+        hideCosts,
+      }),
+    [cmdSource, selectedAgents, hideCosts]
   );
 
-  const toggleSelectedAgent = (agent: AgentId) => {
+  const toggleAgent = (id: AgentId) => {
     setSelectedAgents((prev) => {
-      if (prev.includes(agent)) {
+      if (prev.includes(id)) {
         if (prev.length === 1) return prev;
-        return prev.filter((a) => a !== agent);
+        return prev.filter((a) => a !== id);
       }
-      return [...prev, agent];
+      return [...prev, id];
     });
+  };
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // Ignore clipboard restriction
+    }
+  };
+
+  const downloadFile = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const ingestFileList = async (files: FileList | File[]) => {
-    const fileArray = Array.from(files).filter((f) => {
-      const lower = f.name.toLowerCase();
-      return (
-        lower.endsWith('.json') ||
-        lower.endsWith('.jsonl') ||
-        lower.endsWith('.csv') ||
-        lower.endsWith('.log') ||
-        lower.endsWith('.txt')
-      );
-    });
+    const arr = Array.from(files);
+    if (arr.length === 0) return;
+    let totalImported = 0;
+    let failedCount = 0;
 
-    if (fileArray.length === 0) {
-      setFeedback({
-        kind: 'error',
-        message: 'No readable log files (.json, .jsonl, or .csv) were found in that selection.',
-      });
-      return;
-    }
-
-    let importedRecords = 0;
-    let importedFiles = 0;
-    let firstError: string | null = null;
-    const mergedRecords: SessionRecord[] = [];
-    const batchSourceId = `local-${Date.now()}`;
-    const isFolderBatch = fileArray.length > 3;
-
-    for (const file of fileArray) {
+    for (const file of arr) {
+      if (file.size > 40 * 1024 * 1024) continue;
+      if (!/\.(json|jsonl|csv|log|txt)$/i.test(file.name)) continue;
       try {
         const text = await file.text();
-        if (!text.trim()) continue;
-        const sourceId = isFolderBatch
-          ? batchSourceId
-          : `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const relativeName =
-          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-        const result = parseAgentLogText(text, sourceId, relativeName);
-        if (result.ok) {
-          if (isFolderBatch) {
-            mergedRecords.push(...result.records);
-          } else {
-            onAddParsedSource(
-              {
-                id: sourceId,
-                name: file.name,
-                format: result.formatLabel,
-                importedAt: new Date().toISOString(),
-                recordCount: result.records.length,
-                enabled: true,
-                kind: 'file',
-              },
-              result.records
-            );
-          }
-          importedRecords += result.records.length;
-          importedFiles += 1;
-        } else if (!firstError) {
-          firstError = `${file.name}: ${result.error ?? 'Could not parse file'}`;
+        const sourceId = `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const result = parseAgentLogText(text, sourceId);
+        if (result.records.length > 0) {
+          onAddParsedSource(
+            {
+              id: sourceId,
+              name: file.name,
+              format: result.formatLabel,
+              importedAt: new Date().toISOString(),
+              recordCount: result.records.length,
+              enabled: true,
+              kind: 'file',
+            },
+            result.records
+          );
+          totalImported += result.records.length;
+        } else {
+          failedCount += 1;
         }
       } catch {
-        if (!firstError) firstError = `${file.name}: Failed to read local file`;
+        failedCount += 1;
       }
     }
 
-    if (isFolderBatch && mergedRecords.length > 0) {
-      const firstPath =
-        (fileArray[0] as File & { webkitRelativePath?: string }).webkitRelativePath || '';
-      const folderName = firstPath.includes('/') ? firstPath.split('/')[0] : 'Local Folder Scan';
+    if (totalImported > 0) {
+      setStatusMessage({
+        kind: 'success',
+        text: `Imported ${totalImported.toLocaleString('en-US')} local records into your 2026 Wrapped.`,
+      });
+    } else if (failedCount > 0) {
+      setStatusMessage({
+        kind: 'error',
+        text: 'No valid JSON, JSONL, or CSV telemetry found in those files.',
+      });
+    }
+  };
+
+  const handlePasteSubmit = () => {
+    if (!rawPaste.trim()) {
+      setStatusMessage({ kind: 'error', text: 'Paste JSON, JSONL, or CSV telemetry first.' });
+      return;
+    }
+    const sourceId = `paste-${Date.now()}`;
+    const result = parseAgentLogText(rawPaste, sourceId);
+    if (result.records.length > 0) {
       onAddParsedSource(
         {
-          id: batchSourceId,
-          name: `${folderName} (${importedFiles} files)`,
-          format: 'Local Folder Scan',
+          id: sourceId,
+          name: `Pasted ${result.formatLabel}`,
+          format: result.formatLabel,
           importedAt: new Date().toISOString(),
-          recordCount: mergedRecords.length,
+          recordCount: result.records.length,
           enabled: true,
-          kind: 'file',
+          kind: 'paste',
         },
-        mergedRecords
+        result.records
       );
-    }
-
-    if (importedFiles > 0) {
-      setFeedback({
+      setRawPaste('');
+      setStatusMessage({
         kind: 'success',
-        message: `Loaded ${importedRecords.toLocaleString('en-US')} local records from ${importedFiles} file${importedFiles === 1 ? '' : 's'}.`,
+        text: `Parsed ${result.records.length.toLocaleString('en-US')} records locally.`,
       });
-    } else if (firstError) {
-      setFeedback({ kind: 'error', message: firstError });
+    } else {
+      setStatusMessage({
+        kind: 'error',
+        text: result.error || 'Could not parse the pasted telemetry.',
+      });
     }
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files?.length) {
-      void ingestFileList(e.dataTransfer.files);
-    }
-  };
+    const inTok = Math.max(0, Math.round((parseFloat(manualInputM) || 0) * 1_000_000));
+    const outTok = Math.max(0, Math.round((parseFloat(manualOutputM) || 0) * 1_000_000));
+    const cacheTok = Math.max(0, Math.round((parseFloat(manualCachedM) || 0) * 1_000_000));
+    const sess = Math.max(1, Math.round(parseFloat(manualSessions) || 1));
 
-  const handleCopyCommand = async () => {
-    try {
-      await navigator.clipboard.writeText(oneLineCommand);
-      setCopiedCmd(true);
-      window.setTimeout(() => setCopiedCmd(false), 2000);
-    } catch {
-      setFeedback({ kind: 'error', message: 'Select and copy the command shown above.' });
-    }
-  };
-
-  const handlePasteSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setPasteError(null);
-    const sourceId = `paste-${Date.now()}`;
-    const result = parseAgentLogText(pasteText, sourceId, 'pasted-activity.json');
-    if (!result.ok) {
-      setPasteError(result.error ?? 'Could not recognize that data format.');
+    if (inTok + outTok <= 0) {
+      setStatusMessage({ kind: 'error', text: 'Enter at least one positive token figure.' });
       return;
     }
-    onAddParsedSource(
-      {
-        id: sourceId,
-        name: 'Pasted Activity Data',
-        format: result.formatLabel,
-        importedAt: new Date().toISOString(),
-        recordCount: result.records.length,
-        enabled: true,
-        kind: 'paste',
-      },
-      result.records
-    );
-    setPasteText('');
-    setFeedback({
-      kind: 'success',
-      message: `Added ${result.records.length} record${result.records.length === 1 ? '' : 's'} locally.`,
-    });
-  };
-
-  const handleManualSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setManualError(null);
-    const inputNum = Number(manualInput);
-    const outputNum = Number(manualOutput);
-    const cachedNum = Number(manualCached);
-    const sessionsNum = Number(manualSessions);
-
-    if (!manualModel.trim()) {
-      setManualError('Enter a model name.');
-      return;
-    }
-    if ([inputNum, outputNum, cachedNum, sessionsNum].some((n) => !Number.isFinite(n) || n < 0)) {
-      setManualError('Enter valid non-negative numbers.');
-      return;
-    }
-    if (inputNum + outputNum === 0) {
-      setManualError('Enter at least some input or output tokens.');
-      return;
-    }
-
     const sourceId = `manual-${Date.now()}`;
     const record: SessionRecord = {
-      id: `${sourceId}-0`,
+      id: `${sourceId}-1`,
       sourceId,
       agent: manualAgent,
-      model: manualModel.trim(),
-      timestamp: `${manualDate}T18:00:00.000Z`,
-      inputTokens: Math.round(inputNum),
-      outputTokens: Math.round(outputNum),
-      cachedTokens: Math.min(Math.round(cachedNum), Math.round(inputNum)),
+      model: manualModel.trim() || 'custom-model',
+      timestamp: '2026-12-01T18:00:00.000Z',
+      inputTokens: inTok,
+      outputTokens: outTok,
+      cachedTokens: Math.min(inTok, cacheTok),
       reasoningTokens: 0,
-      sessions: Math.max(1, Math.round(sessionsNum)),
-      toolCalls: Math.max(1, Math.round(sessionsNum) * 4),
-      project: manualProject.trim() || 'workspace',
+      sessions: sess,
+      toolCalls: sess * 8,
+      project: 'Project A',
     };
-
     onAddParsedSource(
       {
         id: sourceId,
-        name: `${AGENT_CATALOG[manualAgent].label} (${manualDate})`,
+        name: `Manual ${AGENT_CATALOG[manualAgent].label}`,
         format: 'Manual Entry',
         importedAt: new Date().toISOString(),
         recordCount: 1,
@@ -276,203 +236,166 @@ export function ImportStudio({
       },
       [record]
     );
-    setFeedback({
+    setStatusMessage({
       kind: 'success',
-      message: `Added ${AGENT_CATALOG[manualAgent].label} entry locally.`,
+      text: `Added manual ${AGENT_CATALOG[manualAgent].label} summary locally.`,
     });
   };
 
+  const totalLoadedRecords = sources
+    .filter((s) => s.enabled)
+    .reduce((acc, s) => acc + s.recordCount, 0);
+
   return (
     <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
-      <div>
-        <p className="text-xs font-medium text-zinc-400">
-          100% On-Device · Read-Only · No Account Needed
-        </p>
-        <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-          Load your 2026 coding agent telemetry
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Run our one-line <span className="font-mono text-zinc-200">npx</span> scanner in your
-          terminal or drop local log files directly into your browser.
-        </p>
-      </div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-[#6B665E]">
+            Advanced View · 100% On-Device · Detailed Charts &amp; Raw Logs
+          </p>
+          <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#171614] sm:text-4xl">
+            Detailed Activity &amp; Log Manager
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-[#57534E]">
+            Inspect monthly velocity, per-IDE splits, top models, 5-hour billing blocks, or import
+            multiple agent folders and JSON files.
+          </p>
+        </div>
 
-      {feedback && (
-        <div
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-          className={`mt-6 flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm ${
-            feedback.kind === 'error'
-              ? 'bg-red-950/60 text-red-200'
-              : 'bg-emerald-950/60 text-emerald-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs font-medium underline shrink-0"
+            onClick={onViewOverview}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#1841C4] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#13349F]"
           >
-            Dismiss
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Back to Wrapped</span>
           </button>
+          <button
+            type="button"
+            onClick={onViewStory}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#DCD7CE] bg-white px-4 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5]"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Play 8-Slide Story</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Detailed 3-column analytics overview (only shown inside Advanced View) */}
+      <div className="mt-7 grid grid-cols-1 gap-6 rounded-2xl border border-[#E2DDD4] bg-white p-6 md:grid-cols-3 md:gap-8">
+        <div>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-[#171614]">Monthly Rhythm</h2>
+            <span className="font-mono text-xs text-[#6B665E]">
+              Peak {stats.busiestMonth?.label ?? '—'}
+            </span>
+          </div>
+          <div className="mt-4">
+            <VelocityHorizonRibbon monthly={stats.monthly} accentHex="#1841C4" />
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-[#171614]">IDE &amp; Agent Breakdown</h2>
+            <span className="font-mono text-xs text-[#6B665E]">{stats.agents.length} agents</span>
+          </div>
+          <div className="mt-4 flex h-2.5 w-full overflow-hidden rounded-full bg-[#EFECE5]">
+            {stats.agents.map((ag) => (
+              <div
+                key={ag.agent}
+                style={{
+                  width: `${Math.max(ag.sharePct, 2)}%`,
+                  backgroundColor: WRAPPED_AGENT_PALETTE[ag.agent] ?? '#171614',
+                }}
+                title={`${ag.label}: ${formatPercent(ag.sharePct)}`}
+              />
+            ))}
+          </div>
+          <ul className="mt-3.5 space-y-2 text-xs">
+            {stats.agents.slice(0, 4).map((ag) => (
+              <li key={ag.agent} className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-medium text-[#171614]">
+                  <AgentIcon agent={ag.agent} className="h-3.5 w-3.5 text-[#57534E]" />
+                  {ag.label}
+                </span>
+                <span className="font-mono text-[#57534E] tabular-nums">
+                  {formatPercent(ag.sharePct)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div>
+          <h2 className="text-sm font-semibold text-[#171614]">Top Models</h2>
+          <ol className="mt-4 space-y-2.5 text-xs">
+            {stats.models.slice(0, 4).map((m, idx) => (
+              <li key={m.model} className="flex items-baseline justify-between gap-2">
+                <span className="truncate font-medium text-[#171614]">
+                  <span className="mr-2 font-mono text-[11px] text-[#6B665E]">0{idx + 1}</span>
+                  {cleanModelDisplayName(m.model)}
+                </span>
+                <span className="font-mono text-[#57534E] tabular-nums">
+                  {formatCompactTokens(m.totalTokens)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      {statusMessage && (
+        <div
+          className={`mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+            statusMessage.kind === 'success'
+              ? 'border-[#BCE3CE] bg-[#EFFAF3] text-[#124734]'
+              : 'border-[#F3C5BE] bg-[#FEF2F0] text-[#B32D17]'
+          }`}
+        >
+          <span>{statusMessage.text}</span>
+          {statusMessage.kind === 'success' && (
+            <button
+              type="button"
+              onClick={onViewOverview}
+              className="rounded-lg bg-[#124734] px-3 py-1.5 font-semibold text-white hover:bg-[#0D3527]"
+            >
+              Open Your Wrapped →
+            </button>
+          )}
         </div>
       )}
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left 8 Cols */}
         <div className="space-y-6 lg:col-span-8">
-          {/* 01: One-Line Terminal Scan */}
-          <div className="rounded-2xl bg-[#111114] p-6 sm:p-7">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-xs text-[#FF5526]">01 · Terminal Scanner</p>
-                <h2 className="mt-1 font-display text-xl font-bold text-white">
-                  Run in one line with npx
-                </h2>
-              </div>
-              <div className="flex items-center gap-1 rounded-lg bg-[#18181B] p-1">
-                <button
-                  type="button"
-                  onClick={() => setUseGithubMirror(false)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                    !useGithubMirror ? 'bg-white text-[#09090B]' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  npx agentpass
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setUseGithubMirror(true)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                    useGithubMirror ? 'bg-white text-[#09090B]' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  GitHub Mirror
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {SCANNABLE_AGENTS.map((item) => {
-                const active = selectedAgents.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleSelectedAgent(item.id)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-zinc-200 text-[#09090B]'
-                        : 'bg-[#18181B] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {item.shortName}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-[#09090B] px-4 py-3.5">
-              <code className="overflow-x-auto whitespace-nowrap font-mono text-sm text-white">
-                {oneLineCommand}
-              </code>
-              <button
-                type="button"
-                onClick={() => void handleCopyCommand()}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#FF5526] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#E04419] whitespace-nowrap shrink-0"
-              >
-                {copiedCmd ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
-              <span>
-                Or download standalone script:
-                <button
-                  type="button"
-                  onClick={() => {
-                    const blob = new Blob([buildLocalCollectorScript(selectedAgents, 'mac-linux')], {
-                      type: 'text/plain;charset=utf-8',
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'agentwrapped-2026-scan.sh';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="ml-2 text-zinc-200 underline underline-offset-4 hover:text-white"
-                >
-                  macOS/Linux (.sh)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const blob = new Blob([buildLocalCollectorScript(selectedAgents, 'windows')], {
-                      type: 'text/plain;charset=utf-8',
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'agentwrapped-2026-scan.ps1';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="ml-3 text-zinc-200 underline underline-offset-4 hover:text-white"
-                >
-                  Windows (.ps1)
-                </button>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const promptText = `Run my 2026 AI Agents Wrapped locally using: ${oneLineCommand} (see ${PROJECT_META.skillBlobUrl}). Do not read or upload prompts or source code.`;
-                  void navigator.clipboard?.writeText(promptText);
-                  setFeedback({
-                    kind: 'success',
-                    message: 'Copied 1-line Agent Skill prompt for Claude Code, Codex, Antigravity, or Cursor.',
-                  });
-                }}
-                className="font-medium text-zinc-200 underline underline-offset-4 hover:text-white"
-              >
-                Copy 1-Line Agent Prompt (SKILL.md)
-              </button>
-            </div>
-          </div>
-
-          {/* 02: Drop JSON or Folder */}
-          <div className="rounded-2xl bg-[#111114] p-6 sm:p-7">
-            <p className="font-mono text-xs text-[#3B82F6]">02 · Local Browser Drop</p>
-            <h2 className="mt-1 font-display text-xl font-bold text-white">
+          {/* Local Browser Drop Zone */}
+          <div className="rounded-2xl border border-[#E2DDD4] bg-white p-6 sm:p-7">
+            <h2 className="font-display text-xl font-bold text-[#171614]">
               Drop files or pick an agent folder
             </h2>
 
             <div
               onDragOver={(e) => {
                 e.preventDefault();
-                setIsDragging(true);
+                setDragActive(true);
               }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              className={`mt-4 rounded-xl p-8 text-center transition-colors ${
-                isDragging ? 'bg-[#1D2436]' : 'bg-[#09090B]'
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                void ingestFileList(e.dataTransfer.files);
+              }}
+              className={`mt-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+                dragActive
+                  ? 'border-[#1841C4] bg-[#EEF2FF]'
+                  : 'border-[#DCD7CE] bg-[#FAF8F4]'
               }`}
             >
-              <p className="font-display text-lg font-semibold text-white">
+              <p className="text-sm font-semibold text-[#171614]">
                 Drag <span className="font-mono">my-2026-wrapped.json</span> or raw session logs here
               </p>
-              <p className="mx-auto mt-1.5 max-w-md text-xs text-zinc-400">
+              <p className="mt-1.5 text-xs text-[#6B665E]">
                 Supports Antigravity, Claude Code, Codex CLI, Gemini CLI, Cursor, OpenCode, and CSV exports.
               </p>
 
@@ -480,14 +403,14 @@ export function ImportStudio({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[40px] rounded-lg bg-white px-5 py-2 text-xs font-semibold text-[#09090B] hover:bg-zinc-200 whitespace-nowrap"
+                  className="min-h-[40px] rounded-xl bg-[#1841C4] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
                 >
                   Select Files
                 </button>
                 <button
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
-                  className="min-h-[40px] rounded-lg bg-[#18181B] px-5 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-800 whitespace-nowrap"
+                  className="min-h-[40px] rounded-xl border border-[#DCD7CE] bg-white px-5 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
                 >
                   Select Agent Folder
                 </button>
@@ -500,251 +423,299 @@ export function ImportStudio({
                 accept=".json,.jsonl,.csv,.log,.txt"
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.length) {
-                    void ingestFileList(e.target.files);
-                    e.target.value = '';
-                  }
+                  if (e.target.files) void ingestFileList(e.target.files);
+                  e.target.value = '';
                 }}
               />
               <input
                 ref={folderInputRef}
                 type="file"
                 multiple
-                webkitdirectory=""
+                {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.length) {
-                    void ingestFileList(e.target.files);
-                    e.target.value = '';
-                  }
+                  if (e.target.files) void ingestFileList(e.target.files);
+                  e.target.value = '';
                 }}
               />
             </div>
 
-            <div className="mt-5">
+            <button
+              type="button"
+              onClick={() => setShowManual((v) => !v)}
+              className="mt-4 text-xs font-medium text-[#6B665E] underline underline-offset-4 hover:text-[#171614]"
+            >
+              {showManual ? 'Hide manual entry & raw paste' : 'Enter totals manually or paste raw JSON/CSV'}
+            </button>
+
+            {showManual && (
+              <div className="mt-5 grid grid-cols-1 gap-6 border-t border-[#E8E4DC] pt-5 md:grid-cols-2">
+                <form onSubmit={handleManualSubmit} className="space-y-3 text-xs">
+                  <p className="font-semibold text-[#171614]">Quick Manual Entry (Millions)</p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block">
+                      <span className="text-[#6B665E]">Agent</span>
+                      <select
+                        value={manualAgent}
+                        onChange={(e) => setManualAgent(e.target.value as AgentId)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 text-[#171614]"
+                      >
+                        {(Object.keys(AGENT_CATALOG) as AgentId[]).map((id) => (
+                          <option key={id} value={id}>
+                            {AGENT_CATALOG[id].label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-[#6B665E]">Model</span>
+                      <input
+                        type="text"
+                        value={manualModel}
+                        onChange={(e) => setManualModel(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 font-mono text-[#171614]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[#6B665E]">Input (M)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={manualInputM}
+                        onChange={(e) => setManualInputM(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 font-mono text-[#171614]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[#6B665E]">Output (M)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={manualOutputM}
+                        onChange={(e) => setManualOutputM(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 font-mono text-[#171614]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[#6B665E]">Cached (M)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={manualCachedM}
+                        onChange={(e) => setManualCachedM(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 font-mono text-[#171614]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[#6B665E]">Sessions</span>
+                      <input
+                        type="number"
+                        value={manualSessions}
+                        onChange={(e) => setManualSessions(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-2.5 py-2 font-mono text-[#171614]"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#171614] px-4 py-2 font-semibold text-white hover:bg-[#2F2D29]"
+                  >
+                    Add Summary
+                  </button>
+                </form>
+
+                <div className="space-y-2.5 text-xs">
+                  <p className="font-semibold text-[#171614]">Paste JSON / JSONL / CSV</p>
+                  <textarea
+                    rows={6}
+                    value={rawPaste}
+                    onChange={(e) => setRawPaste(e.target.value)}
+                    placeholder="Paste my-2026-wrapped.json or ccusage JSON here..."
+                    className="w-full rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] p-3 font-mono text-xs text-[#171614]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePasteSubmit}
+                    className="rounded-lg border border-[#DCD7CE] bg-[#FAF9F6] px-4 py-2 font-semibold text-[#171614] hover:bg-[#EFECE5]"
+                  >
+                    Parse Pasted Text
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Standalone scripts & One-Line CLI fallback */}
+          <div className="rounded-2xl border border-[#E2DDD4] bg-white p-6 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-bold text-[#171614]">
+                Terminal scanner &amp; fallback scripts
+              </h2>
+              <div className="inline-flex rounded-lg bg-[#F2EFE9] p-1">
+                <button
+                  type="button"
+                  onClick={() => setCmdSource('npx')}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    cmdSource === 'npx' ? 'bg-white text-[#171614] shadow-xs' : 'text-[#6B665E]'
+                  }`}
+                >
+                  npx
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCmdSource('github')}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    cmdSource === 'github' ? 'bg-white text-[#171614] shadow-xs' : 'text-[#6B665E]'
+                  }`}
+                >
+                  GitHub Direct
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {SCANNABLE_AGENTS.map((agent) => {
+                const active = selectedAgents.includes(agent.id);
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleAgent(agent.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#171614] text-white'
+                        : 'bg-[#F2EFE9] text-[#57534E] hover:text-[#171614]'
+                    }`}
+                  >
+                    {agent.shortName}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 flex items-start justify-between gap-3 rounded-xl bg-[#1C1B19] px-4 py-3.5 text-[#F7F5F0]">
+              <code className="min-w-0 break-words font-mono text-xs leading-relaxed sm:text-sm">
+                {cliCommand}
+              </code>
               <button
                 type="button"
-                onClick={() => setShowExtraInput((v) => !v)}
-                aria-expanded={showExtraInput}
-                className="text-xs font-medium text-zinc-400 underline underline-offset-4 hover:text-white"
+                onClick={() => void copyText('cli', cliCommand)}
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-[#F5B82E] px-3.5 py-1.5 text-xs font-semibold text-[#171614] hover:bg-[#E5A71D] whitespace-nowrap"
               >
-                {showExtraInput
-                  ? 'Hide manual entry & paste'
-                  : 'Enter totals manually or paste raw JSON/CSV'}
+                {copiedKey === 'cli' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedKey === 'cli' ? 'Copied' : 'Copy'}</span>
               </button>
+            </div>
 
-              {showExtraInput && (
-                <div className="mt-4 rounded-xl bg-[#09090B] p-5">
-                  <div className="mb-4 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setExtraMode('manual')}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                        extraMode === 'manual' ? 'bg-white text-[#09090B]' : 'text-zinc-400'
-                      }`}
-                    >
-                      Manual Entry
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setExtraMode('paste')}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                        extraMode === 'paste' ? 'bg-white text-[#09090B]' : 'text-zinc-400'
-                      }`}
-                    >
-                      Paste JSON / CSV
-                    </button>
-                  </div>
-
-                  {extraMode === 'manual' ? (
-                    <form onSubmit={handleManualSubmit} className="space-y-3">
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <label className="block text-xs text-zinc-400">
-                          Agent
-                          <select
-                            value={manualAgent}
-                            onChange={(e) => setManualAgent(e.target.value as AgentId)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 text-xs text-white"
-                          >
-                            {ALL_AGENT_IDS.map((id) => (
-                              <option key={id} value={id}>
-                                {AGENT_CATALOG[id].label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Model
-                          <input
-                            type="text"
-                            value={manualModel}
-                            onChange={(e) => setManualModel(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Project
-                          <input
-                            type="text"
-                            value={manualProject}
-                            onChange={(e) => setManualProject(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Date
-                          <input
-                            type="date"
-                            value={manualDate}
-                            onChange={(e) => setManualDate(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <label className="block text-xs text-zinc-400">
-                          Input
-                          <input
-                            type="number"
-                            min={0}
-                            value={manualInput}
-                            onChange={(e) => setManualInput(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Output
-                          <input
-                            type="number"
-                            min={0}
-                            value={manualOutput}
-                            onChange={(e) => setManualOutput(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Cached
-                          <input
-                            type="number"
-                            min={0}
-                            value={manualCached}
-                            onChange={(e) => setManualCached(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                        <label className="block text-xs text-zinc-400">
-                          Sessions
-                          <input
-                            type="number"
-                            min={1}
-                            value={manualSessions}
-                            onChange={(e) => setManualSessions(e.target.value)}
-                            className="mt-1 w-full rounded-lg bg-[#18181B] px-3 py-2 font-mono text-xs text-white"
-                          />
-                        </label>
-                      </div>
-                      {manualError && <p className="text-xs text-red-400">{manualError}</p>}
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-[#FF5526] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E04419]"
-                      >
-                        Add Entry
-                      </button>
-                    </form>
-                  ) : (
-                    <form onSubmit={handlePasteSubmit} className="space-y-3">
-                      <textarea
-                        rows={5}
-                        value={pasteText}
-                        onChange={(e) => {
-                          setPasteText(e.target.value);
-                          if (pasteError) setPasteError(null);
-                        }}
-                        placeholder="Paste JSON, JSONL, or CSV agent activity..."
-                        className="w-full rounded-lg bg-[#18181B] p-3 font-mono text-xs text-white placeholder:text-zinc-500"
-                      />
-                      {pasteError && <p className="text-xs text-red-400">{pasteError}</p>}
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-[#FF5526] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E04419]"
-                      >
-                        Add Pasted Data
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B665E]">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>Standalone offline script:</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadFile(
+                      'scan-agentwrapped-2026.sh',
+                      buildLocalCollectorScript(selectedAgents, 'mac-linux')
+                    )
+                  }
+                  className="font-mono text-[#171614] underline underline-offset-4 hover:text-[#1841C4]"
+                >
+                  macOS/Linux (.sh)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadFile(
+                      'scan-agentwrapped-2026.ps1',
+                      buildLocalCollectorScript(selectedAgents, 'windows')
+                    )
+                  }
+                  className="font-mono text-[#171614] underline underline-offset-4 hover:text-[#1841C4]"
+                >
+                  Windows (.ps1)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void copyText(
+                    'skill',
+                    `Run my 2026 AI Agents Wrapped locally using ${cliCommand} (repo: ${PROJECT_META.githubUrl}). Read-only; never upload prompts or source code.`
+                  )
+                }
+                className="font-medium text-[#1841C4] underline underline-offset-4 hover:text-[#102E91]"
+              >
+                {copiedKey === 'skill' ? 'Copied Agent Prompt' : 'Copy 1-Line Agent Prompt (SKILL.md)'}
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Right 4 Cols: Active Local Dataset */}
+        {/* Right 4 cols: Loaded Sources */}
         <aside className="lg:col-span-4">
-          <div className="sticky top-24 rounded-2xl bg-[#111114] p-6">
-            <p className="font-mono text-xs text-[#10B981]">03 · Ready Locally</p>
-            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
-              {activeRecordsCount.toLocaleString('en-US')}{' '}
-              <span className="text-sm font-normal text-zinc-400">records</span>
+          <div className="rounded-2xl border border-[#E2DDD4] bg-white p-6">
+            <p className="font-mono text-xs font-semibold text-[#126E4D]">Loaded Locally</p>
+            <p className="mt-1 font-display text-3xl font-bold text-[#171614] tabular-nums">
+              {totalLoadedRecords.toLocaleString('en-US')}{' '}
+              <span className="text-sm font-normal text-[#6B665E]">records</span>
             </p>
 
-            <div className="mt-5 space-y-2.5">
-              <button
-                type="button"
-                onClick={onViewStory}
-                disabled={activeRecordsCount === 0}
-                className="min-h-[44px] w-full rounded-xl bg-[#FF5526] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#E04419] disabled:opacity-40"
-              >
-                Play 8-Slide Wrapped
-              </button>
+            <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={onViewOverview}
-                className="min-h-[42px] w-full rounded-xl bg-[#18181B] px-4 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
+                className="min-h-[42px] w-full rounded-xl bg-[#1841C4] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F]"
               >
-                View Graphic Overview
+                Back to Share Card Studio
+              </button>
+              <button
+                type="button"
+                onClick={onViewStory}
+                className="min-h-[42px] w-full rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-4 py-2.5 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5]"
+              >
+                Play 8-Slide Wrapped
               </button>
             </div>
 
             <div className="mt-6">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Loaded Sources</span>
-                <span className="font-mono tabular-nums">{sources.length}</span>
+              <div className="flex items-center justify-between text-xs text-[#6B665E]">
+                <span>Active Datasets</span>
+                <span className="font-mono">{sources.length}</span>
               </div>
 
               {sources.length === 0 ? (
-                <p className="mt-3 rounded-xl bg-[#09090B] p-4 text-center text-xs text-zinc-500">
-                  No local datasets loaded yet.
+                <p className="mt-3 text-xs text-[#6B665E]">
+                  No datasets loaded yet. Drop a file or load a sample below.
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2">
                   {sources.map((src) => (
                     <li
                       key={src.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-[#09090B] px-3 py-2.5"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F4] px-3 py-2.5 text-xs"
                     >
                       <label className="flex min-w-0 cursor-pointer items-center gap-2.5">
                         <input
                           type="checkbox"
                           checked={src.enabled}
                           onChange={() => onToggleSource(src.id)}
-                          className="h-3.5 w-3.5 accent-[#FF5526]"
+                          className="h-3.5 w-3.5 shrink-0 accent-[#1841C4]"
                         />
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-medium text-white">
-                            {src.name}
-                          </span>
-                          <span className="block font-mono text-[11px] text-zinc-500 tabular-nums">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[#171614]">{src.name}</p>
+                          <p className="font-mono text-[11px] text-[#6B665E]">
                             {src.recordCount.toLocaleString('en-US')} records
-                          </span>
-                        </span>
+                          </p>
+                        </div>
                       </label>
                       <button
                         type="button"
                         onClick={() => onRemoveSource(src.id)}
                         aria-label={`Remove ${src.name}`}
-                        className="rounded p-1 text-zinc-500 hover:text-red-400"
+                        className="shrink-0 p-1 text-[#8A847A] hover:text-[#C82315]"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </li>
                   ))}
@@ -752,41 +723,68 @@ export function ImportStudio({
               )}
             </div>
 
-            <div className="mt-6 space-y-2 pt-2">
-              <p className="text-xs text-zinc-500">Sample Datasets</p>
+            <div className="mt-6 space-y-2 border-t border-[#E8E4DC] pt-4 text-xs">
+              <p className="text-[#6B665E]">Sample Datasets</p>
               <button
                 type="button"
-                onClick={() => {
-                  onLoadDemoPreset('multi-agent');
-                  setFeedback({ kind: 'success', message: 'Loaded 5-agent sample preview.' });
-                }}
-                className="w-full rounded-lg bg-[#18181B] px-3 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                onClick={() => onLoadDemoPreset('multi-agent')}
+                className="w-full rounded-lg bg-[#F2EFE9] px-3 py-2 text-left font-medium text-[#171614] hover:bg-[#E7E2D9]"
               >
                 Load 5-Agent Sample
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onLoadDemoPreset('antigravity-codex');
-                  setFeedback({ kind: 'success', message: 'Loaded Antigravity & Codex sample.' });
-                }}
-                className="w-full rounded-lg bg-[#18181B] px-3 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                onClick={() => onLoadDemoPreset('antigravity-codex')}
+                className="w-full rounded-lg bg-[#F2EFE9] px-3 py-2 text-left font-medium text-[#171614] hover:bg-[#E7E2D9]"
               >
                 Load Antigravity &amp; Codex Sample
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearAll();
-                  setFeedback({ kind: 'success', message: 'Cleared all local data.' });
-                }}
-                className="w-full rounded-lg px-3 py-2 text-center text-xs font-medium text-zinc-400 hover:text-red-400"
-              >
-                Clear All Data
-              </button>
+              {sources.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearAll}
+                  className="w-full px-3 py-1.5 text-center text-[#6B665E] hover:text-[#C82315]"
+                >
+                  Clear All Data
+                </button>
+              )}
             </div>
           </div>
         </aside>
+      </div>
+
+      {/* Optional Activity Breakdown Disclosure (keeps navigation ultra-simple!) */}
+      <div className="mt-10 border-t border-[#E2DDD4] pt-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-[#171614]">
+              Detailed Activity &amp; CSV Export
+            </h2>
+            <p className="mt-1 text-xs text-[#6B665E]">
+              Inspect daily totals, monthly totals, 5-hour billing windows, or individual sessions.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowActivity((v) => !v)}
+            className="min-h-[40px] rounded-xl border border-[#DCD7CE] bg-white px-4 py-2 text-xs font-semibold text-[#171614] hover:bg-[#EFECE5] whitespace-nowrap"
+          >
+            {showActivity ? 'Hide Activity Table' : `Inspect ${records.length} Records`}
+          </button>
+        </div>
+
+        {showActivity && (
+          <div className="mt-6">
+            <SessionLedgerView
+              records={records}
+              stats={stats}
+              hideCosts={hideCosts}
+              onToggleHideCosts={onToggleHideCosts}
+              onGoToImport={onViewOverview}
+              embedded
+            />
+          </div>
+        )}
       </div>
     </section>
   );

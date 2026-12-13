@@ -97,10 +97,15 @@ test('handles empty records gracefully without NaN or crashes', () => {
 });
 
 test('MRZ lines always conform to standard 44-character passport width', () => {
-  const [line1, line2] = buildMrzLines(DEFAULT_HOLDER_PROFILE, 'AG26-412-9081', 'AGV');
+  const sampleProfile = {
+    ...DEFAULT_HOLDER_PROFILE,
+    fullName: 'Ada Lovelace',
+    countryCode: 'GBR',
+  };
+  const [line1, line2] = buildMrzLines(sampleProfile, 'AG26-412-9081', 'AGV');
   assert.equal(line1.length, 44);
   assert.equal(line2.length, 44);
-  assert.ok(line1.startsWith('P<INDMENON<<AARAV'));
+  assert.ok(line1.startsWith('P<GBRLOVELACE<<ADA'));
 });
 
 test('groups sessions into 5-hour billing blocks and preserves exact ccusage reported cost', () => {

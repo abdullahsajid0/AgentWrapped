@@ -51,7 +51,7 @@ export function renderPassportCardToCanvas(
   ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('DEVELOPER ARCHIVE · 2026', pad + leftW / 2, pad + 72);
 
-  ctx.font = '600 32px "Fraunces", Georgia, serif';
+  ctx.font = '600 32px "Syne", sans-serif';
   ctx.fillText('AGENT PASSPORT', pad + leftW / 2, pad + 114);
 
   // Geometric Astrolabe Emblem (crisp vector foil)
@@ -84,7 +84,7 @@ export function renderPassportCardToCanvas(
 
   // Cover bottom identity
   ctx.fillStyle = theme.foilText;
-  ctx.font = '500 22px "Fraunces", Georgia, serif';
+  ctx.font = '500 22px "Syne", sans-serif';
   ctx.fillText(profile.fullName, cx, pad + 448);
 
   ctx.font = '500 14px "JetBrains Mono", monospace';
@@ -121,7 +121,7 @@ export function renderPassportCardToCanvas(
   ctx.fillText('2026 AI CODING AGENT WRAPPED', rightX + 40, pad + 56);
 
   ctx.fillStyle = '#181715';
-  ctx.font = '600 34px "Fraunces", Georgia, serif';
+  ctx.font = '600 34px "Syne", sans-serif';
   ctx.fillText(stats.archetype.title, rightX + 40, pad + 102);
 
   ctx.fillStyle = '#57534E';
@@ -141,7 +141,7 @@ export function renderPassportCardToCanvas(
   ctx.fillText('TOTAL TOKENS PROCESSED IN 2026', rightX + 40, pad + 190);
 
   ctx.fillStyle = '#1B365D';
-  ctx.font = '600 62px "Fraunces", Georgia, serif';
+  ctx.font = '600 62px "Syne", sans-serif';
   ctx.fillText(formatCompactTokens(stats.totalTokens), rightX + 40, pad + 256);
 
   // 4 Key Stats Grid
@@ -191,7 +191,7 @@ export function renderPassportCardToCanvas(
   ctx.textAlign = 'center';
   ctx.font = '600 11px "JetBrains Mono", monospace';
   ctx.fillText('VISAS', 0, -14);
-  ctx.font = '600 22px "Fraunces", Georgia, serif';
+  ctx.font = '600 22px "Syne", sans-serif';
   ctx.fillText(`${stats.earnedStampCount}/${stats.stamps.length}`, 0, 12);
   ctx.font = '600 9px "JetBrains Mono", monospace';
   ctx.fillText('CLEARED 2026', 0, 28);

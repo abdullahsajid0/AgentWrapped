@@ -28,7 +28,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/core/telemetry/telemetry.test.ts src/modules/log_ingestion/logic/parsers.test.ts src/modules/analytics_engine/logic/aggregator.test.ts"
+    "test": "tsx --test src/core/telemetry/telemetry.test.ts src/modules/log_ingestion/logic/parsers.test.ts src/modules/analytics_engine/logic/aggregator.test.ts src/modules/social_share/logic/shareUtils.test.ts src/modules/social_share/logic/exportPack.test.ts src/modules/social_share/logic/insightGenerator.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

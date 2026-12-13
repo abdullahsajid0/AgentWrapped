@@ -3,16 +3,17 @@ import { Check, Copy, X } from 'lucide-react';
 import { PROJECT_META } from '../../../core/config/projectMeta';
 import { SCANNABLE_AGENTS } from '../../log_ingestion/logic/collectorScript';
 import type { AgentId } from '../../../core/models/domain';
+import { buildTailoredCliCommand } from '../../social_share';
 
 interface CliCommandModalProps {
   onClose: () => void;
   onGoToImport: () => void;
 }
 
-type CommandVariant = 'npx-latest' | 'github-direct' | 'json-only';
-
 export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps) {
-  const [variant, setVariant] = useState<CommandVariant>('npx-latest');
+  const [source, setSource] = useState<'npx' | 'github'>('npx');
+  const [jsonOnly, setJsonOnly] = useState(false);
+  const [hideCosts, setHideCosts] = useState(false);
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>(() =>
     SCANNABLE_AGENTS.map((a) => a.id)
   );
@@ -28,20 +29,17 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
     });
   };
 
-  const commandText = useMemo(() => {
-    const agentArg =
-      selectedAgents.length > 0 && selectedAgents.length < SCANNABLE_AGENTS.length
-        ? ` --agents ${selectedAgents.join(',')}`
-        : '';
-
-    if (variant === 'npx-latest') {
-      return `${PROJECT_META.npxPrimaryCommand}${agentArg}`;
-    }
-    if (variant === 'github-direct') {
-      return `${PROJECT_META.npxGithubCommand}${agentArg}`;
-    }
-    return `${PROJECT_META.npxPrimaryCommand}${agentArg} --out my-2026-wrapped.json`;
-  }, [variant, selectedAgents]);
+  const commandText = useMemo(
+    () =>
+      buildTailoredCliCommand({
+        source,
+        selectedAgents,
+        allAgentCount: SCANNABLE_AGENTS.length,
+        jsonOnly,
+        hideCosts,
+      }),
+    [source, selectedAgents, jsonOnly, hideCosts]
+  );
 
   const handleCopy = async () => {
     try {
@@ -49,13 +47,13 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard may be blocked in restricted contexts
+      // Clipboard may be restricted
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171614]/55 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="cli-modal-title"
@@ -63,15 +61,15 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-2xl bg-[#111114] p-6 text-[#FAFAFA] sm:p-8">
+      <div className="w-full max-w-2xl rounded-2xl border border-[#E2DDD4] bg-[#FAF8F4] p-6 text-[#171614] shadow-xl sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-zinc-400">
+            <p className="text-xs font-medium text-[#6B665E]">
               One-Line Terminal Scan · macOS, Linux &amp; Windows
             </p>
             <h2
               id="cli-modal-title"
-              className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl"
+              className="mt-1 font-display text-2xl font-bold tracking-tight text-[#171614] sm:text-3xl"
             >
               Scan your local coding agents
             </h2>
@@ -80,51 +78,75 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
             type="button"
             onClick={onClose}
             aria-label="Close terminal instructions"
-            className="rounded-lg p-2 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+            className="rounded-lg p-2 text-[#6B665E] transition-colors hover:bg-[#EAE5DC] hover:text-[#171614]"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-zinc-400">
-          Run one command in your terminal to scan local session logs strictly read-only. Prompts,
-          source code, and API keys are discarded in memory — only numeric token counts and dates
-          are kept.
+        <p className="mt-2.5 text-sm leading-relaxed text-[#57534E]">
+          Select only the coding agents you use below. This command reads local logs strictly
+          read-only, drops prompts and code in memory, and saves your summary file locally.
         </p>
 
-        {/* Interactive command mode selector */}
-        <div className="mt-6 flex flex-wrap items-center gap-1.5 rounded-lg bg-[#18181B] p-1">
-          {(
-            [
-              { id: 'npx-latest', label: 'npx agentpass@latest' },
-              { id: 'github-direct', label: 'GitHub Direct' },
-              { id: 'json-only', label: 'Export JSON File' },
-            ] as const
-          ).map((tab) => (
+        {/* Source & mode selector */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg bg-[#EAE5DC] p-1">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setVariant(tab.id)}
-              className={`flex-1 rounded-md px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                variant === tab.id
-                  ? 'bg-[#FAFAFA] text-[#09090B]'
-                  : 'text-zinc-400 hover:text-white'
+              onClick={() => setSource('npx')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                source === 'npx'
+                  ? 'bg-white text-[#171614] shadow-xs'
+                  : 'text-[#6B665E] hover:text-[#171614]'
               }`}
             >
-              {tab.label}
+              npx agentpass@latest
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setSource('github')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                source === 'github'
+                  ? 'bg-white text-[#171614] shadow-xs'
+                  : 'text-[#6B665E] hover:text-[#171614]'
+              }`}
+            >
+              GitHub Direct
+            </button>
+          </div>
+
+          <div className="flex items-center gap-4 text-xs text-[#57534E]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={jsonOnly}
+                onChange={(e) => setJsonOnly(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#1841C4]"
+              />
+              <span>Save JSON file</span>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={hideCosts}
+                onChange={(e) => setHideCosts(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#1841C4]"
+              />
+              <span>Hide spend</span>
+            </label>
+          </div>
         </div>
 
         {/* Crisp terminal command box */}
-        <div className="mt-4 flex items-start justify-between gap-3 rounded-xl bg-[#09090B] px-4 py-3.5">
-          <code className="break-all font-mono text-sm leading-relaxed text-[#FAFAFA]">
+        <div className="mt-4 flex items-start justify-between gap-3 rounded-xl bg-[#1C1B19] px-4 py-3.5 text-[#F7F5F0]">
+          <code className="min-w-0 break-words font-mono text-sm leading-relaxed">
             {commandText}
           </code>
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#FF5526] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#E04419] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#F5B82E] px-4 py-1.5 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#E5A71D] whitespace-nowrap"
           >
             {copied ? (
               <>
@@ -140,12 +162,12 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           </button>
         </div>
 
-        {/* Interactive agent filter */}
+        {/* Agent filter */}
         <div className="mt-5">
-          <p className="text-xs text-zinc-400">
-            Filter specific agents (all 7 scanned by default)
+          <p className="text-xs text-[#6B665E]">
+            Agents to include (all 7 scanned by default)
           </p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {SCANNABLE_AGENTS.map((agent) => {
               const active = selectedAgents.includes(agent.id);
               return (
@@ -154,10 +176,10 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleAgent(agent.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-zinc-200 text-[#09090B]'
-                      : 'bg-[#18181B] text-zinc-400 hover:text-white'
+                      ? 'bg-[#171614] text-white'
+                      : 'bg-[#ECE8DF] text-[#57534E] hover:text-[#171614]'
                   }`}
                 >
                   {agent.shortName}
@@ -167,41 +189,40 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           </div>
         </div>
 
-        {/* Clean 3-step summary without icons or borders */}
-        <ol className="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-3">
+        {/* Simple 3 steps */}
+        <ol className="mt-6 grid grid-cols-1 gap-4 border-t border-[#E2DDD4] pt-5 sm:grid-cols-3">
           <li>
-            <p className="font-mono text-xs text-[#FF5526]">01</p>
-            <p className="mt-1 text-sm font-medium text-white">Run in Terminal</p>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-              Requires Node 20+ (Node 22.5+ enables built-in SQLite for Antigravity and Cursor).
+            <p className="font-mono text-xs font-semibold text-[#1841C4]">01</p>
+            <p className="mt-1 text-sm font-semibold text-[#171614]">Run in Terminal</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+              Requires Node 20+ (Node 22.5+ adds built-in SQLite for Antigravity &amp; Cursor).
             </p>
           </li>
           <li>
-            <p className="font-mono text-xs text-[#FF5526]">02</p>
-            <p className="mt-1 text-sm font-medium text-white">Local-Only Audit</p>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-              Writes <span className="font-mono text-zinc-200">my-2026-wrapped.json</span> on your
-              Desktop with masked workspace names.
+            <p className="font-mono text-xs font-semibold text-[#1841C4]">02</p>
+            <p className="mt-1 text-sm font-semibold text-[#171614]">Local Audit</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+              Saves <span className="font-mono text-[#171614]">my-2026-wrapped.json</span> with
+              masked workspace names.
             </p>
           </li>
           <li>
-            <p className="font-mono text-xs text-[#FF5526]">03</p>
-            <p className="mt-1 text-sm font-medium text-white">Open Your Wrapped</p>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-              Preview opens on <span className="font-mono text-zinc-200">127.0.0.1</span>, or drop
-              the JSON file into Import anytime.
+            <p className="font-mono text-xs font-semibold text-[#1841C4]">03</p>
+            <p className="mt-1 text-sm font-semibold text-[#171614]">Export &amp; Share</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
+              Download crisp PNG cards sized for TikTok, LinkedIn, or X.
             </p>
           </li>
         </ol>
 
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-3 pt-4">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <a
             href={PROJECT_META.githubUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs text-zinc-400 underline underline-offset-4 hover:text-white"
+            className="font-mono text-xs text-[#57534E] underline underline-offset-4 hover:text-[#171614]"
           >
-            Inspect source on github.com/{PROJECT_META.githubSlug}
+            View README &amp; source on GitHub
           </a>
           <button
             type="button"
@@ -209,9 +230,9 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
               onClose();
               onGoToImport();
             }}
-            className="rounded-lg bg-[#1F1F24] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-zinc-700 whitespace-nowrap"
+            className="rounded-xl border border-[#DCD7CE] bg-white px-4 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
           >
-            Drop JSON File Instead
+            Upload File Instead
           </button>
         </div>
       </div>

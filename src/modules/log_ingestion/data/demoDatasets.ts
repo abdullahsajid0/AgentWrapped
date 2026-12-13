@@ -1,12 +1,12 @@
 import type { AgentId, HolderProfile, ImportSource, SessionRecord } from '../../../core/models/domain';
 
 export const DEFAULT_HOLDER_PROFILE: HolderProfile = {
-  fullName: 'Aarav Menon',
-  handle: 'aarav_builds',
-  homeCity: 'Bengaluru, IN',
-  countryCode: 'IND',
-  primaryStack: 'TypeScript · Rust · Systems',
-  callsign: 'Zero-Latency Architect',
+  fullName: 'John Doe',
+  handle: 'johndoe',
+  homeCity: 'Demo Preview',
+  countryCode: 'DEV',
+  primaryStack: 'Multi-Agent Coding Stack',
+  callsign: '2026 Builder',
   theme: 'navy',
 };
 
@@ -202,8 +202,8 @@ export function createDemoBundle(preset: 'multi-agent' | 'antigravity-codex'): {
     return {
       source: {
         id: sourceId,
-        name: 'Sample 2026 — Antigravity & Codex Duo',
-        format: 'Curated Sample Dataset',
+        name: 'Demo Preview (John Doe) — Antigravity & Codex',
+        format: 'Demo Sample Dataset',
         importedAt: '2026-12-13T00:00:00.000Z',
         recordCount: records.length,
         enabled: true,
@@ -218,8 +218,8 @@ export function createDemoBundle(preset: 'multi-agent' | 'antigravity-codex'): {
   return {
     source: {
       id: sourceId,
-      name: 'Sample 2026 — Five-Agent Builder Archive',
-      format: 'Curated Sample Dataset',
+      name: 'Demo Preview (John Doe) — 5 Coding Agents',
+      format: 'Demo Sample Dataset',
       importedAt: '2026-12-13T00:00:00.000Z',
       recordCount: records.length,
       enabled: true,

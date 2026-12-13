@@ -11,7 +11,6 @@ import {
 } from './modules/log_ingestion';
 import { WrappedOverviewView } from './modules/wrapped_overview';
 import { WrappedStoryView, type PublicWrapSnapshot } from './modules/wrapped_story';
-import { SessionLedgerView } from './modules/session_ledger';
 import { ExportModal } from './modules/passport_export';
 import { CliCommandModal } from './modules/cli_guide';
 import { formatCompactTokens, formatCurrencyUsd } from './core/utils/formatters';
@@ -29,14 +28,28 @@ interface InitialAppState {
   records: SessionRecord[];
 }
 
+function sanitizeLegacyProfile(saved: HolderProfile | null): HolderProfile {
+  if (!saved) return DEFAULT_HOLDER_PROFILE;
+  if (
+    saved.fullName === 'Aarav Menon' ||
+    saved.handle === 'aarav_builds' ||
+    (saved.fullName === 'Your 2026 Wrapped' && saved.handle === 'you')
+  ) {
+    return DEFAULT_HOLDER_PROFILE;
+  }
+  return saved;
+}
+
 function loadInitialState(): InitialAppState {
-  const savedProfile = readLocalStorage<HolderProfile | null>(STORAGE_KEYS.profile, null);
+  const savedProfile = sanitizeLegacyProfile(
+    readLocalStorage<HolderProfile | null>(STORAGE_KEYS.profile, null)
+  );
   const savedSources = readLocalStorage<ImportSource[] | null>(STORAGE_KEYS.sources, null);
   const savedRecords = readLocalStorage<SessionRecord[] | null>(STORAGE_KEYS.records, null);
 
   if (savedSources !== null && savedRecords !== null) {
     return {
-      profile: savedProfile ?? DEFAULT_HOLDER_PROFILE,
+      profile: savedProfile,
       sources: savedSources,
       records: savedRecords,
     };
@@ -44,7 +57,7 @@ function loadInitialState(): InitialAppState {
 
   const demo = createDemoBundle('multi-agent');
   return {
-    profile: savedProfile ?? DEFAULT_HOLDER_PROFILE,
+    profile: savedProfile,
     sources: [demo.source],
     records: demo.records,
   };
@@ -109,7 +122,7 @@ export default function App() {
         setSources([source]);
         setRecords(data.records);
         if (data.noCost) setHideCosts(true);
-        setActiveTab('story');
+        setActiveTab('overview');
       })
       .catch(() => {
         // Ignore outside loopback CLI server
@@ -154,14 +167,26 @@ export default function App() {
     [records, activeSourceIds]
   );
 
+  const isSampleData = useMemo(
+    () => sources.length > 0 && sources.every((s) => s.kind === 'demo'),
+    [sources]
+  );
+
   const stats = useMemo(
     () => aggregateSessionRecords(activeRecords, profile),
     [activeRecords, profile]
   );
 
   const handleAddParsedSource = (source: ImportSource, newRecords: SessionRecord[]) => {
-    setSources((prev) => [source, ...prev]);
-    setRecords((prev) => [...newRecords, ...prev]);
+    // When user imports their first real file, replace demo sample automatically so their stats are pure
+    setSources((prev) => {
+      const onlyDemo = prev.length > 0 && prev.every((s) => s.kind === 'demo');
+      return onlyDemo ? [source] : [source, ...prev];
+    });
+    setRecords((prev) => {
+      const onlyDemo = sources.length > 0 && sources.every((s) => s.kind === 'demo');
+      return onlyDemo ? newRecords : [...newRecords, ...prev];
+    });
   };
 
   const handleToggleSource = (sourceId: string) => {
@@ -198,7 +223,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#09090B] text-[#FAFAFA]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5F0] text-[#171614]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={(tab) => exitSharedView(tab)}
@@ -209,56 +234,56 @@ export default function App() {
         {sharedSlug ? (
           <section className="mx-auto max-w-4xl px-5 py-14 sm:px-8">
             {sharedError ? (
-              <div className="rounded-2xl bg-[#111114] p-10 text-center">
-                <h1 className="font-display text-3xl font-bold text-white">
+              <div className="rounded-2xl border border-[#E2DDD4] bg-white p-10 text-center">
+                <h1 className="font-display text-3xl font-bold text-[#171614]">
                   Shared Wrapped Unavailable
                 </h1>
-                <p className="mt-2 text-sm text-zinc-400">{sharedError}</p>
+                <p className="mt-2 text-sm text-[#57534E]">{sharedError}</p>
                 <button
                   type="button"
                   onClick={() => exitSharedView('overview')}
-                  className="mt-6 rounded-xl bg-[#FF5526] px-6 py-3 text-sm font-semibold text-white hover:bg-[#E04419]"
+                  className="mt-6 rounded-xl bg-[#1841C4] px-6 py-3 text-sm font-semibold text-white hover:bg-[#13349F]"
                 >
                   Create Your Own 2026 Wrapped
                 </button>
               </div>
             ) : sharedWrap ? (
-              <div className="rounded-[24px] bg-[#111114] p-8 sm:p-11">
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
-                  <span className="font-mono">PUBLISHED 2026 WRAP · /s/{sharedSlug}</span>
-                  <span className="font-mono">@{sharedWrap.handle}</span>
+              <div className="rounded-[24px] bg-[#1841C4] p-8 text-white sm:p-11">
+                <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-xs text-white/75">
+                  <span>PUBLISHED 2026 WRAP · /s/{sharedSlug}</span>
+                  <span>@{sharedWrap.handle}</span>
                 </div>
 
-                <h1 className="mt-6 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+                <h1 className="mt-6 font-display text-4xl font-extrabold tracking-tight sm:text-5xl">
                   {sharedWrap.fullName} — {formatCompactTokens(sharedWrap.totalTokens)} tokens
                 </h1>
-                <p className="mt-2 font-display text-xl font-semibold text-[#FF5526]">
+                <p className="mt-2 font-display text-xl font-bold text-[#FFD147]">
                   {sharedWrap.archetypeTitle}
                 </p>
-                <p className="mt-1 text-sm text-zinc-400">{sharedWrap.archetypeReason}</p>
+                <p className="mt-1 text-sm text-white/80">{sharedWrap.archetypeReason}</p>
 
                 <dl className="mt-8 grid grid-cols-2 gap-6 sm:grid-cols-4">
                   <div>
-                    <dt className="text-xs text-zinc-500">Active Days</dt>
-                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    <dt className="text-xs text-white/65">Active Days</dt>
+                    <dd className="mt-1 font-mono text-2xl font-bold tabular-nums">
                       {sharedWrap.activeDays}/365
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-zinc-500">Peak Streak</dt>
-                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    <dt className="text-xs text-white/65">Peak Streak</dt>
+                    <dd className="mt-1 font-mono text-2xl font-bold tabular-nums">
                       {sharedWrap.longestStreakDays} days
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-zinc-500">Cache Hit Rate</dt>
-                    <dd className="mt-1 font-mono text-2xl font-semibold text-[#10B981] tabular-nums">
+                    <dt className="text-xs text-white/65">Cache Hit Rate</dt>
+                    <dd className="mt-1 font-mono text-2xl font-bold text-[#FFD147] tabular-nums">
                       {sharedWrap.cacheHitRatePct.toFixed(1)}%
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-zinc-500">API-Equiv. Value</dt>
-                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    <dt className="text-xs text-white/65">API-Equiv. Value</dt>
+                    <dd className="mt-1 font-mono text-2xl font-bold tabular-nums">
                       {sharedWrap.hideCosts
                         ? 'Private'
                         : formatCurrencyUsd(sharedWrap.apiEquivalentUsd ?? 0)}
@@ -270,21 +295,21 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => exitSharedView('story', sharedSlug)}
-                    className="rounded-xl bg-[#FF5526] px-5 py-3 text-sm font-semibold text-white hover:bg-[#E04419]"
+                    className="rounded-xl bg-[#FFD147] px-5 py-3 text-sm font-semibold text-[#171614] hover:bg-[#F5C12E]"
                   >
                     Compare With Your Stack
                   </button>
                   <button
                     type="button"
-                    onClick={() => exitSharedView('import')}
-                    className="rounded-xl bg-[#18181B] px-5 py-3 text-sm font-medium text-zinc-100 hover:bg-zinc-800"
+                    onClick={() => exitSharedView('overview')}
+                    className="rounded-xl bg-white/15 px-5 py-3 text-sm font-medium text-white hover:bg-white/25"
                   >
                     Generate Your Own Wrapped
                   </button>
                 </div>
               </div>
             ) : (
-              <p className="py-12 text-center text-sm text-zinc-400">Loading shared Wrapped…</p>
+              <p className="py-12 text-center text-sm text-[#6B665E]">Loading shared Wrapped…</p>
             )}
           </section>
         ) : (
@@ -294,10 +319,12 @@ export default function App() {
                 profile={profile}
                 stats={stats}
                 records={activeRecords}
+                isSampleData={isSampleData}
+                hideCosts={hideCosts}
+                onToggleHideCosts={() => setHideCosts((v) => !v)}
                 onUpdateProfile={setProfile}
+                onAddParsedSource={handleAddParsedSource}
                 onStartStory={() => setActiveTab('story')}
-                onOpenCliModal={() => setCliModalOpen(true)}
-                onOpenExport={() => setExportOpen(true)}
                 onGoToImport={() => setActiveTab('import')}
               />
             )}
@@ -319,6 +346,10 @@ export default function App() {
             {activeTab === 'import' && (
               <ImportStudio
                 sources={sources}
+                records={activeRecords}
+                stats={stats}
+                hideCosts={hideCosts}
+                onToggleHideCosts={() => setHideCosts((v) => !v)}
                 onAddParsedSource={handleAddParsedSource}
                 onToggleSource={handleToggleSource}
                 onRemoveSource={handleRemoveSource}
@@ -328,35 +359,25 @@ export default function App() {
                 onViewStory={() => setActiveTab('story')}
               />
             )}
-
-            {activeTab === 'activity' && FEATURE_FLAGS.ENABLE_LEDGER_VIEW && (
-              <SessionLedgerView
-                records={activeRecords}
-                stats={stats}
-                hideCosts={hideCosts}
-                onToggleHideCosts={() => setHideCosts((v) => !v)}
-                onGoToImport={() => setActiveTab('import')}
-              />
-            )}
           </>
         )}
       </main>
 
-      <footer className="py-8 text-xs text-zinc-500">
+      <footer className="border-t border-[#E2DDD4] py-7 text-xs text-[#6B665E]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <span>AgentWrapped 2026</span>
+            <span className="font-semibold text-[#171614]">AgentWrapped 2026</span>
             <span aria-hidden="true">·</span>
             <a
               href={PROJECT_META.githubUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-mono text-zinc-400 underline underline-offset-4 hover:text-white"
+              className="font-mono text-[#57534E] underline underline-offset-4 hover:text-[#171614]"
             >
               github.com/{PROJECT_META.githubSlug}
             </a>
           </div>
-          <span>100% local parsing · Opt-in revocable share links</span>
+          <span>100% local on your machine · Zero prompt uploads</span>
         </div>
       </footer>
 
@@ -371,6 +392,7 @@ export default function App() {
         <ExportModal
           profile={profile}
           stats={stats}
+          records={activeRecords}
           onClose={() => setExportOpen(false)}
         />
       )}

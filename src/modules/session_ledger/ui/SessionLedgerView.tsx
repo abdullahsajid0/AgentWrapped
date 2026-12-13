@@ -1,17 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   AGENT_CATALOG,
-  type AgentId,
   type AggregatedStats,
   type SessionRecord,
 } from '../../../core/models/domain';
 import { cleanModelDisplayName } from '../../../core/telemetry';
-import {
-  formatCompactTokens,
-  formatCurrencyUsd,
-  formatShortDate,
-} from '../../../core/utils/formatters';
-import { Download, Search } from 'lucide-react';
+import { formatCompactTokens, formatCurrencyUsd } from '../../../core/utils/formatters';
+import { Download } from 'lucide-react';
 
 interface SessionLedgerViewProps {
   records: readonly SessionRecord[];
@@ -19,21 +14,10 @@ interface SessionLedgerViewProps {
   hideCosts: boolean;
   onToggleHideCosts: () => void;
   onGoToImport: () => void;
+  embedded?: boolean;
 }
 
-type LedgerMode = 'daily' | 'monthly' | 'blocks' | 'sessions';
-
-function formatBlockWindow(startIso: string, endIso: string): string {
-  const s = new Date(startIso);
-  const e = new Date(endIso);
-  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return startIso;
-  const datePart = formatShortDate(startIso);
-  const sh = String(s.getUTCHours()).padStart(2, '0');
-  const sm = String(s.getUTCMinutes()).padStart(2, '0');
-  const eh = String(e.getUTCHours()).padStart(2, '0');
-  const em = String(e.getUTCMinutes()).padStart(2, '0');
-  return `${datePart} · ${sh}:${sm}–${eh}:${em} UTC`;
-}
+type BreakdownTab = 'daily' | 'monthly' | 'blocks' | 'sessions';
 
 export function SessionLedgerView({
   records,
@@ -41,67 +25,40 @@ export function SessionLedgerView({
   hideCosts,
   onToggleHideCosts,
   onGoToImport,
+  embedded = false,
 }: SessionLedgerViewProps) {
-  const [ledgerMode, setLedgerMode] = useState<LedgerMode>('daily');
-  const [query, setQuery] = useState('');
-  const [agentFilter, setAgentFilter] = useState<'all' | AgentId>('all');
-
-  const presentAgents = useMemo(() => {
-    const set = new Set<AgentId>();
-    records.forEach((r) => set.add(r.agent));
-    return Array.from(set);
-  }, [records]);
+  const [tab, setTab] = useState<BreakdownTab>('daily');
 
   const dailyRows = useMemo(
-    () => Object.values(stats.dailyMap).sort((a, b) => b.date.localeCompare(a.date)),
+    () =>
+      Object.values(stats.dailyMap).sort((a, b) => b.date.localeCompare(a.date)),
     [stats.dailyMap]
   );
 
-  const monthlyRows = useMemo(
-    () => stats.monthly.filter((m) => m.totalTokens > 0).slice().reverse(),
-    [stats.monthly]
+  const sortedSessions = useMemo(
+    () =>
+      [...records]
+        .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        .slice(0, 120),
+    [records]
   );
 
-  const filteredSessions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return records
-      .filter((rec) => {
-        if (agentFilter !== 'all' && rec.agent !== agentFilter) return false;
-        if (q) {
-          const hay = `${rec.project} ${rec.model} ${AGENT_CATALOG[rec.agent].label}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .slice()
-      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [records, agentFilter, query]);
-
-  const handleDownloadCsv = () => {
-    const headers = [
-      'timestamp',
-      'agent',
-      'model',
-      'project',
-      'input_tokens',
-      'output_tokens',
-      'cached_tokens',
-      'reasoning_tokens',
-    ];
-    const rows = filteredSessions.map((r) =>
+  const exportCsv = () => {
+    const header = 'date,agent,model,input_tokens,output_tokens,cached_tokens,sessions';
+    const rows = records.map((r) =>
       [
-        r.timestamp,
+        r.timestamp.slice(0, 10),
         r.agent,
-        `"${r.model.replace(/"/g, '""')}"`,
-        `"${r.project.replace(/"/g, '""')}"`,
+        cleanModelDisplayName(r.model).replace(/,/g, ' '),
         r.inputTokens,
         r.outputTokens,
         r.cachedTokens,
-        r.reasoningTokens,
+        r.sessions,
       ].join(',')
     );
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([[header, ...rows].join('\n')], {
+      type: 'text/csv;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -112,47 +69,58 @@ export function SessionLedgerView({
 
   if (records.length === 0) {
     return (
-      <section className="mx-auto max-w-3xl px-5 py-20 text-center">
-        <h1 className="font-display text-3xl font-bold text-white">No local activity yet</h1>
-        <p className="mt-2 text-sm text-zinc-400">
-          Import local logs or run <span className="font-mono text-zinc-200">npx agentpass@latest</span>{' '}
-          to inspect daily, monthly, and session breakdowns.
-        </p>
+      <div className="rounded-2xl border border-[#E2DDD4] bg-white p-10 text-center">
+        <p className="text-sm text-[#57534E]">No local records loaded yet.</p>
         <button
           type="button"
           onClick={onGoToImport}
-          className="mt-6 rounded-xl bg-[#FF5526] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#E04419]"
+          className="mt-4 rounded-xl bg-[#1841C4] px-5 py-2.5 text-xs font-semibold text-white"
         >
-          Import Data
+          Back to Home
         </button>
-      </section>
+      </div>
     );
   }
 
   return (
-    <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-zinc-400">
-            Local Telemetry Explorer · {records.length.toLocaleString('en-US')} records
-          </p>
-          <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            2026 Activity Breakdown
-          </h1>
+    <div className={embedded ? '' : 'mx-auto max-w-6xl px-5 py-10 sm:px-8'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap gap-1 rounded-xl bg-[#EAE5DC] p-1">
+          {(
+            [
+              { id: 'daily', label: `Daily (${dailyRows.length})` },
+              { id: 'monthly', label: `Monthly (${stats.monthly.length})` },
+              { id: 'blocks', label: `5-Hour Blocks (${stats.blocks.length})` },
+              { id: 'sessions', label: `Sessions (${records.length})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                tab === item.id
+                  ? 'bg-white text-[#171614] shadow-xs'
+                  : 'text-[#6B665E] hover:text-[#171614]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onToggleHideCosts}
-            className="min-h-[38px] rounded-lg bg-[#18181B] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 whitespace-nowrap"
+            className="min-h-[36px] rounded-xl border border-[#DCD7CE] bg-white px-3.5 py-1.5 text-xs font-medium text-[#171614] hover:bg-[#EFECE5] whitespace-nowrap"
           >
             {hideCosts ? 'Show API Value' : 'Hide API Value'}
           </button>
           <button
             type="button"
-            onClick={handleDownloadCsv}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-zinc-200 whitespace-nowrap"
+            onClick={exportCsv}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#171614] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2F2D29] whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export CSV</span>
@@ -160,71 +128,11 @@ export function SessionLedgerView({
         </div>
       </div>
 
-      {/* Mode tabs */}
-      <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-1 rounded-lg bg-[#111114] p-1">
-          {(
-            [
-              { id: 'daily', label: `Daily (${dailyRows.length})` },
-              { id: 'monthly', label: `Monthly (${monthlyRows.length})` },
-              { id: 'blocks', label: `5-Hour Blocks (${stats.blocks.length})` },
-              { id: 'sessions', label: `Sessions (${filteredSessions.length})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setLedgerMode(tab.id)}
-              className={`rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                ledgerMode === tab.id
-                  ? 'bg-white text-[#09090B]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {ledgerMode === 'sessions' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter model or project..."
-                aria-label="Filter sessions"
-                className="w-52 rounded-lg bg-[#111114] py-2 pr-3 pl-8 text-xs text-white placeholder:text-zinc-500 focus:outline-2 focus:outline-[#FF5526]"
-              />
-            </div>
-            <select
-              value={agentFilter}
-              onChange={(e) => setAgentFilter(e.target.value as 'all' | AgentId)}
-              aria-label="Filter by agent"
-              className="rounded-lg bg-[#111114] px-3 py-2 text-xs text-zinc-200"
-            >
-              <option value="all">All Agents</option>
-              {presentAgents.map((id) => (
-                <option key={id} value={id}>
-                  {AGENT_CATALOG[id].label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
-      {/* Data Table */}
-      <div className="mt-5 overflow-x-auto rounded-2xl bg-[#111114]">
-        {ledgerMode === 'daily' && (
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-[#E2DDD4] bg-white">
+        {tab === 'daily' && (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-[#18181B] text-zinc-400">
+              <tr className="border-b border-[#E8E4DC] bg-[#FAF8F4] text-[#6B665E]">
                 <th className="px-5 py-3.5 font-medium">Date</th>
                 <th className="px-5 py-3.5 text-right font-medium">Sessions</th>
                 <th className="px-5 py-3.5 text-right font-medium">Input</th>
@@ -234,26 +142,18 @@ export function SessionLedgerView({
                 {!hideCosts && <th className="px-5 py-3.5 text-right font-medium">API Value</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
-              {dailyRows.slice(0, 60).map((row) => (
-                <tr key={row.date} className="hover:bg-[#18181B]/60">
-                  <td className="px-5 py-3.5 text-zinc-200">{row.date}</td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">{row.sessions}</td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">
-                    {formatCompactTokens(row.inputTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">
-                    {formatCompactTokens(row.outputTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-[#10B981]">
-                    {formatCompactTokens(row.cachedTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-white">
-                    {formatCompactTokens(row.totalTokens)}
-                  </td>
+            <tbody className="divide-y divide-[#EFECE5] font-mono tabular-nums">
+              {dailyRows.slice(0, 60).map((d) => (
+                <tr key={d.date} className="hover:bg-[#FAF8F4]">
+                  <td className="px-5 py-3 text-[#171614]">{d.date}</td>
+                  <td className="px-5 py-3 text-right text-[#6B665E]">{d.sessions}</td>
+                  <td className="px-5 py-3 text-right text-[#57534E]">{formatCompactTokens(d.inputTokens)}</td>
+                  <td className="px-5 py-3 text-right text-[#57534E]">{formatCompactTokens(d.outputTokens)}</td>
+                  <td className="px-5 py-3 text-right text-[#126E4D]">{formatCompactTokens(d.cachedTokens)}</td>
+                  <td className="px-5 py-3 text-right font-semibold text-[#171614]">{formatCompactTokens(d.totalTokens)}</td>
                   {!hideCosts && (
-                    <td className="px-5 py-3.5 text-right text-zinc-300">
-                      {formatCurrencyUsd(row.costUsd)}
+                    <td className="px-5 py-3 text-right text-[#57534E]">
+                      {formatCurrencyUsd(d.costUsd)}
                     </td>
                   )}
                 </tr>
@@ -262,75 +162,55 @@ export function SessionLedgerView({
           </table>
         )}
 
-        {ledgerMode === 'monthly' && (
+        {tab === 'monthly' && (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-[#18181B] text-zinc-400">
+              <tr className="border-b border-[#E8E4DC] bg-[#FAF8F4] text-[#6B665E]">
                 <th className="px-5 py-3.5 font-medium">Month</th>
                 <th className="px-5 py-3.5 text-right font-medium">Sessions</th>
                 <th className="px-5 py-3.5 text-right font-medium">Input</th>
                 <th className="px-5 py-3.5 text-right font-medium">Output</th>
-                <th className="px-5 py-3.5 text-right font-medium">Cached</th>
                 <th className="px-5 py-3.5 text-right font-medium">Total Tokens</th>
-                {!hideCosts && <th className="px-5 py-3.5 text-right font-medium">API Value</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
-              {monthlyRows.map((m) => (
-                <tr key={m.monthIndex} className="hover:bg-[#18181B]/60">
-                  <td className="px-5 py-3.5 font-sans font-medium text-white">{m.label} 2026</td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">{m.sessions}</td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">
-                    {formatCompactTokens(m.inputTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">
-                    {formatCompactTokens(m.outputTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-[#10B981]">
-                    {formatCompactTokens(m.cachedTokens)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-white">
-                    {formatCompactTokens(m.totalTokens)}
-                  </td>
-                  {!hideCosts && (
-                    <td className="px-5 py-3.5 text-right text-zinc-300">
-                      {formatCurrencyUsd(m.costUsd)}
-                    </td>
-                  )}
+            <tbody className="divide-y divide-[#EFECE5] font-mono tabular-nums">
+              {stats.monthly.map((m) => (
+                <tr key={m.monthIndex} className="hover:bg-[#FAF8F4]">
+                  <td className="px-5 py-3 font-sans font-medium text-[#171614]">{m.label} 2026</td>
+                  <td className="px-5 py-3 text-right text-[#6B665E]">{m.sessions}</td>
+                  <td className="px-5 py-3 text-right text-[#57534E]">{formatCompactTokens(m.inputTokens)}</td>
+                  <td className="px-5 py-3 text-right text-[#57534E]">{formatCompactTokens(m.outputTokens)}</td>
+                  <td className="px-5 py-3 text-right font-semibold text-[#171614]">{formatCompactTokens(m.totalTokens)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
 
-        {ledgerMode === 'blocks' && (
+        {tab === 'blocks' && (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-[#18181B] text-zinc-400">
-                <th className="px-5 py-3.5 font-medium">5-Hour Window</th>
-                <th className="px-5 py-3.5 font-medium">Lead Agent</th>
-                <th className="px-5 py-3.5 text-right font-medium">Burn Rate</th>
+              <tr className="border-b border-[#E8E4DC] bg-[#FAF8F4] text-[#6B665E]">
+                <th className="px-5 py-3.5 font-medium">5-Hour Window (UTC)</th>
+                <th className="px-5 py-3.5 font-medium">Agents</th>
                 <th className="px-5 py-3.5 text-right font-medium">Total Tokens</th>
                 {!hideCosts && <th className="px-5 py-3.5 text-right font-medium">API Value</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
+            <tbody className="divide-y divide-[#EFECE5] font-mono tabular-nums">
               {stats.blocks.slice(0, 60).map((b) => (
-                <tr key={b.id} className="hover:bg-[#18181B]/60">
-                  <td className="px-5 py-3.5 text-zinc-200">
-                    {formatBlockWindow(b.windowStart, b.windowEnd)}
+                <tr key={b.id} className="hover:bg-[#FAF8F4]">
+                  <td className="px-5 py-3 text-[#171614]">
+                    {b.windowStart.slice(0, 16).replace('T', ' ')}
                   </td>
-                  <td className="px-5 py-3.5 font-sans text-zinc-300">
+                  <td className="px-5 py-3 font-sans text-[#57534E]">
                     {AGENT_CATALOG[b.primaryAgent].label}
                   </td>
-                  <td className="px-5 py-3.5 text-right text-zinc-400">
-                    {formatCompactTokens(b.burnRateTokensPerMin)}/min
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-white">
+                  <td className="px-5 py-3 text-right font-semibold text-[#171614]">
                     {formatCompactTokens(b.totalTokens)}
                   </td>
                   {!hideCosts && (
-                    <td className="px-5 py-3.5 text-right text-zinc-300">
+                    <td className="px-5 py-3 text-right text-[#57534E]">
                       {formatCurrencyUsd(b.costUsd)}
                     </td>
                   )}
@@ -340,34 +220,24 @@ export function SessionLedgerView({
           </table>
         )}
 
-        {ledgerMode === 'sessions' && (
+        {tab === 'sessions' && (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-[#18181B] text-zinc-400">
+              <tr className="border-b border-[#E8E4DC] bg-[#FAF8F4] text-[#6B665E]">
                 <th className="px-5 py-3.5 font-medium">Date</th>
                 <th className="px-5 py-3.5 font-medium">Agent</th>
                 <th className="px-5 py-3.5 font-medium">Model</th>
-                <th className="px-5 py-3.5 font-medium">Workspace</th>
-                <th className="px-5 py-3.5 text-right font-medium">Total Tokens</th>
+                <th className="px-5 py-3.5 text-right font-medium">Tokens</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/70">
-              {filteredSessions.slice(0, 80).map((r) => (
-                <tr key={r.id} className="hover:bg-[#18181B]/60">
-                  <td className="px-5 py-3.5 font-mono text-zinc-400">
-                    {formatShortDate(r.timestamp)}
-                  </td>
-                  <td className="px-5 py-3.5 font-medium text-white">
-                    {AGENT_CATALOG[r.agent].label}
-                  </td>
-                  <td className="px-5 py-3.5 text-zinc-300">
-                    {cleanModelDisplayName(r.model)}
-                  </td>
-                  <td className="px-5 py-3.5 font-mono text-zinc-500">{r.project}</td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-white tabular-nums">
-                    {formatCompactTokens(
-                      r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens
-                    )}
+            <tbody className="divide-y divide-[#EFECE5]">
+              {sortedSessions.map((r) => (
+                <tr key={r.id} className="hover:bg-[#FAF8F4]">
+                  <td className="px-5 py-3 font-mono text-[#6B665E]">{r.timestamp.slice(0, 10)}</td>
+                  <td className="px-5 py-3 font-medium text-[#171614]">{AGENT_CATALOG[r.agent].label}</td>
+                  <td className="px-5 py-3 font-mono text-[#57534E]">{cleanModelDisplayName(r.model)}</td>
+                  <td className="px-5 py-3 text-right font-mono font-semibold text-[#171614] tabular-nums">
+                    {formatCompactTokens(r.inputTokens + r.outputTokens + r.reasoningTokens)}
                   </td>
                 </tr>
               ))}
@@ -375,6 +245,6 @@ export function SessionLedgerView({
           </table>
         )}
       </div>
-    </section>
+    </div>
   );
 }
