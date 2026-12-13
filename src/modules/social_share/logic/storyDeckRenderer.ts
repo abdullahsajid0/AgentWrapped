@@ -379,7 +379,7 @@ export function renderStorySlideCanvas(
 
   ctx.fillStyle = palette.muted;
   ctx.font = `600 ${isWide ? 14 : 19}px "Geist Mono", monospace`;
-  ctx.fillText('npx agentpass@latest', pad, footerY);
+  ctx.fillText('npx agent-wrap@latest', pad, footerY);
   ctx.textAlign = 'right';
   ctx.fillText(
     slideIndex < 7 ? 'SWIPE NEXT →' : 'github.com/abdullahsajid0/AgentWrapped',
@@ -930,7 +930,7 @@ export function renderStorySlideCanvas(
         ctx.fillText('GENERATE YOUR OWN 2026 WRAPPED LOCALLY', pad + 32, ctaY + (isTall ? 54 : 42));
         ctx.fillStyle = palette.isDark ? '#171614' : '#FFFFFF';
         ctx.font = `700 ${isTall ? 36 : 28}px "Geist Mono", monospace`;
-        ctx.fillText('npx agentpass@latest', pad + 32, ctaY + (isTall ? 110 : 84));
+        ctx.fillText('npx agent-wrap@latest', pad + 32, ctaY + (isTall ? 110 : 84));
       }
       break;
     }

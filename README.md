@@ -34,7 +34,7 @@ npx -y github:abdullahsajid0/AgentWrapped
 Or via npm once published:
 
 ```bash
-npx agentpass@latest
+npx agent-wrap@latest
 ```
 
 The scanner:

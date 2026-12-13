@@ -1,5 +1,5 @@
 {
-  "name": "ai-agents-wrapped",
+  "name": "agent-wrap",
   "private": false,
   "version": "1.0.0",
   "type": "module",
@@ -15,7 +15,7 @@
     "url": "https://github.com/abdullahsajid0/AgentWrapped/issues"
   },
   "bin": {
-    "agentpass": "./bin/agent-wrapped.mjs",
+    "agent-wrap": "./bin/agent-wrapped.mjs",
     "agent-wrapped": "./bin/agent-wrapped.mjs",
     "ai-agents-wrapped": "./bin/agent-wrapped.mjs"
   },
