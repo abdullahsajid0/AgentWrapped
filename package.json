@@ -1,14 +1,23 @@
 {
-  "name": "react-example",
-  "private": true,
-  "version": "0.0.0",
+  "name": "ai-agents-wrapped",
+  "private": false,
+  "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "ai-agents-wrapped": "./cli/index.ts"
+  },
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production tsx server.ts",
+    "scan": "tsx cli/index.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/core/telemetry/telemetry.test.ts src/modules/log_ingestion/logic/parsers.test.ts src/modules/analytics_engine/logic/aggregator.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

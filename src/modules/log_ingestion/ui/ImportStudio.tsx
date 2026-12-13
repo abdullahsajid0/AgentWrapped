@@ -484,76 +484,111 @@ export function ImportStudio({
               />
             </div>
 
-            {/* Primary Option B: 1-Click Local Auto-Scan */}
-            <div className="mt-5 rounded-lg border border-stone-200 bg-[#F7F4EE]/70 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-[#181715]">
-                    Not sure where your folders are? Auto-scan in 1 click
-                  </h3>
-                  <p className="mt-0.5 text-xs text-stone-600">
-                    Scans your {selectedAgents.length} selected agent
-                    {selectedAgents.length === 1 ? '' : 's'} offline and saves{' '}
-                    <code className="font-mono text-[#181715]">my-2026-wrapped.json</code> on your
-                    Desktop — then drop it above.
-                  </p>
-                </div>
-
-                <div className="inline-flex rounded-md border border-stone-300 bg-white p-0.5 text-xs">
+            {/* Primary Option B: 1-Prompt Agent Skill (SKILL.md) + 1-Click Local Auto-Scan */}
+            <div className="mt-5 space-y-3.5">
+              <div className="rounded-lg border border-[#1B365D]/25 bg-[#F5F7FA] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#181715]">
+                      Fastest way: Paste 1 prompt into your AI coding agent
+                    </h3>
+                    <p className="mt-0.5 text-xs text-stone-600">
+                      Uses our bundled <code className="font-mono text-[#181715]">SKILL.md</code> so
+                      Claude Code, Codex, Antigravity, or Cursor runs the read-only local scan and
+                      opens your interactive Wrapped on <code className="font-mono">127.0.0.1</code>.
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setShellKind('mac-linux')}
-                    className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
-                      shellKind === 'mac-linux'
-                        ? 'bg-[#181715] text-[#F7F4EE]'
-                        : 'text-stone-600 hover:text-[#181715]'
-                    }`}
+                    onClick={() => {
+                      const promptText =
+                        'Run my 2026 AI Agents Wrapped locally using SKILL.md (npm run scan -- --year 2026 --redact). Do not read or upload prompts or source code.';
+                      void navigator.clipboard?.writeText(promptText);
+                      setFeedback({
+                        kind: 'success',
+                        message:
+                          'Copied 1-line Agent Skill prompt! Paste it into Claude Code, Codex, Antigravity, or Cursor.',
+                      });
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-[#1B365D] px-4 py-2 text-xs font-semibold text-[#F7F4EE] hover:bg-[#122644] whitespace-nowrap shrink-0"
                   >
-                    macOS / Linux
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShellKind('windows')}
-                    className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
-                      shellKind === 'windows'
-                        ? 'bg-[#181715] text-[#F7F4EE]'
-                        : 'text-stone-600 hover:text-[#181715]'
-                    }`}
-                  >
-                    Windows
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copy Agent Prompt</span>
                   </button>
                 </div>
               </div>
 
-              <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleCopyCommand}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-[#181715] px-4 py-2 text-xs font-medium text-[#F7F4EE] hover:bg-stone-800 whitespace-nowrap shrink-0"
-                >
-                  {copiedCmd ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copied! Paste in Terminal</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy 1-Line Scan Command</span>
-                    </>
-                  )}
-                </button>
+              <div className="rounded-lg border border-stone-200 bg-[#F7F4EE]/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#181715]">
+                      Or run our 1-click offline scan in Terminal
+                    </h3>
+                    <p className="mt-0.5 text-xs text-stone-600">
+                      Scans your {selectedAgents.length} selected agent
+                      {selectedAgents.length === 1 ? '' : 's'} offline (using read-only SQLite +
+                      JSONL) and saves{' '}
+                      <code className="font-mono text-[#181715]">my-2026-wrapped.json</code> on your
+                      Desktop.
+                    </p>
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={handleDownloadScanner}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:border-stone-500 whitespace-nowrap shrink-0"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    Download Scanner ({shellKind === 'windows' ? '.ps1' : '.sh'})
-                  </span>
-                </button>
+                  <div className="inline-flex rounded-md border border-stone-300 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShellKind('mac-linux')}
+                      className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
+                        shellKind === 'mac-linux'
+                          ? 'bg-[#181715] text-[#F7F4EE]'
+                          : 'text-stone-600 hover:text-[#181715]'
+                      }`}
+                    >
+                      macOS / Linux
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShellKind('windows')}
+                      className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
+                        shellKind === 'windows'
+                          ? 'bg-[#181715] text-[#F7F4EE]'
+                          : 'text-stone-600 hover:text-[#181715]'
+                      }`}
+                    >
+                      Windows
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyCommand}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-[#181715] px-4 py-2 text-xs font-medium text-[#F7F4EE] hover:bg-stone-800 whitespace-nowrap shrink-0"
+                  >
+                    {copiedCmd ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copied! Paste in Terminal</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copy 1-Line Scan Command</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadScanner}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:border-stone-500 whitespace-nowrap shrink-0"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      Download Scanner ({shellKind === 'windows' ? '.ps1' : '.sh'})
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
