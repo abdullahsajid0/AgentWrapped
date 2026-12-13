@@ -275,7 +275,7 @@ function renderDynamicOgSvg(p: PublishedWrapPayload): string {
   <text x="72" y="422" font-family="Georgia, serif" font-size="34" font-weight="700" fill="#FFD147">${archetype}</text>
   <text x="72" y="458" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" fill="#FFFFFF" fill-opacity="0.78">${reason}</text>
 
-  <text x="72" y="552" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#FFFFFF" fill-opacity="0.72">npx agent-wrap@latest · github.com/abdullahsajid0/AgentWrapped</text>
+  <text x="72" y="552" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#FFFFFF" fill-opacity="0.72">npx @abdullahsajid0/agent-wrap@latest · github.com/abdullahsajid0/AgentWrapped</text>
 
   <text x="740" y="518" font-family="ui-monospace, Menlo, monospace" font-size="13" fill="#FFFFFF" fill-opacity="0.65">LEAD AGENT</text>
   <text x="740" y="552" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">${leadAgent}</text>

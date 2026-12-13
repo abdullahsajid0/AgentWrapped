@@ -141,7 +141,7 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
                   : 'text-[#6B665E] hover:text-[#171614]'
               }`}
             >
-              npx agent-wrap@latest
+              npx @abdullahsajid0/agent-wrap@latest
             </button>
             <button
               type="button"

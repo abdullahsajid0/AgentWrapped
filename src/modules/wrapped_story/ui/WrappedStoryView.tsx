@@ -430,7 +430,7 @@ export function WrappedStoryView({
           No 2026 telemetry loaded yet
         </h1>
         <p className="mt-3 text-sm text-[#57534E]">
-          Run <code className="font-mono text-[#171614]">npx agent-wrap@latest</code> or upload your
+          Run <code className="font-mono text-[#171614]">npx @abdullahsajid0/agent-wrap@latest</code> or upload your
           local logs to view your 8-slide 2026 Wrapped.
         </p>
         <button

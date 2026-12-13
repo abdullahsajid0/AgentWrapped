@@ -6,6 +6,6 @@ export const PROJECT_META = {
   skillBlobUrl: 'https://github.com/abdullahsajid0/AgentWrapped/blob/main/SKILL.md',
   skillRawUrl: 'https://raw.githubusercontent.com/abdullahsajid0/AgentWrapped/main/SKILL.md',
   issuesUrl: 'https://github.com/abdullahsajid0/AgentWrapped/issues',
-  npxPrimaryCommand: 'npx agent-wrap@latest',
+  npxPrimaryCommand: 'npx @abdullahsajid0/agent-wrap@latest',
   npxGithubCommand: 'npx -y github:abdullahsajid0/AgentWrapped',
 } as const;

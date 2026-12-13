@@ -179,7 +179,7 @@ export function SocialPosterCard({
           }}
         >
           <span>{displayName}</span>
-          <span>npx agent-wrap@latest</span>
+          <span>npx @abdullahsajid0/agent-wrap@latest</span>
         </div>
       </div>
     );
@@ -352,7 +352,7 @@ export function SocialPosterCard({
           style={{ color: theme.mutedInk }}
         >
           <span className="truncate pr-2">{displayName}</span>
-          <span className="shrink-0">npx agent-wrap@latest</span>
+          <span className="shrink-0">npx @abdullahsajid0/agent-wrap@latest</span>
         </div>
       </div>
     </div>

@@ -101,7 +101,7 @@ export function buildSocialCaption(input: SocialCaptionInput): string {
     return [
       `${opener} ${total} tokens across ${input.activeDays} days (${input.archetypeTitle}${gradePart}).`,
       `${stackTag} · ${behaviorHook}`,
-      `100% local scan: npx agent-wrap@latest #AgentWrapped #Coding #AI`,
+      `100% local scan: npx @abdullahsajid0/agent-wrap@latest #AgentWrapped #Coding #AI`,
     ].join(' ');
   }
 
@@ -134,16 +134,16 @@ export function buildSocialCaption(input: SocialCaptionInput): string {
       ``,
       takeaway,
       ``,
-      `Scanned 100% locally on-device (zero prompts uploaded): npx agent-wrap@latest`,
+      `Scanned 100% locally on-device (zero prompts uploaded): npx @abdullahsajid0/agent-wrap@latest`,
       `github.com/${PROJECT_META.githubSlug}`,
     ].join('\n');
   }
 
   // X (must stay <= 280 chars)
   const lead = input.isCarousel ? `My 2026 Year in Code (8 slides):` : `My 2026 Year in Code:`;
-  const candidate = `${lead} ${total} tokens in ${input.activeDays}d — ${input.archetypeTitle}${gradePart}. ${stackTag}. ${behaviorHook} Run locally: npx agent-wrap@latest`;
+  const candidate = `${lead} ${total} tokens in ${input.activeDays}d — ${input.archetypeTitle}${gradePart}. ${stackTag}. ${behaviorHook} Run locally: npx @abdullahsajid0/agent-wrap@latest`;
   if (candidate.length <= 280) return candidate;
-  return `${lead} ${total} tokens in ${input.activeDays}d (${input.archetypeTitle}). Lead: ${topAgent} (${topAgentPct}%). Run locally: npx agent-wrap@latest`.slice(0, 280);
+  return `${lead} ${total} tokens in ${input.activeDays}d (${input.archetypeTitle}). Lead: ${topAgent} (${topAgentPct}%). Run locally: npx @abdullahsajid0/agent-wrap@latest`.slice(0, 280);
 }
 
 function drawRoundedRectFill(
@@ -467,7 +467,7 @@ export function renderSocialPosterCanvas(
 
     ctx.fillStyle = theme.mutedInk;
     ctx.font = '500 16px "Geist Mono", monospace';
-    ctx.fillText(`${displayName}  ·  npx agent-wrap@latest`, pad, H - pad + 4);
+    ctx.fillText(`${displayName}  ·  npx @abdullahsajid0/agent-wrap@latest`, pad, H - pad + 4);
   } else {
     const isTikTok = opts.format === 'tiktok';
 
@@ -575,7 +575,7 @@ export function renderSocialPosterCanvas(
     ctx.font = '600 20px "Geist Mono", monospace';
     ctx.fillText(displayName, pad, H - pad + 4);
     ctx.textAlign = 'right';
-    ctx.fillText('npx agent-wrap@latest', W - pad, H - pad + 4);
+    ctx.fillText('npx @abdullahsajid0/agent-wrap@latest', W - pad, H - pad + 4);
     ctx.textAlign = 'left';
   }
 
