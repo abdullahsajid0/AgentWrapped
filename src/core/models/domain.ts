@@ -337,9 +337,3 @@ export interface AggregatedStats {
   readonly archetype: BuilderArchetype;
   readonly passportNumber: string;
 }
-
-export const GENERATED_ASSETS = {
-  passportCoverCrest: '/src/assets/images/passport_emblem_crest_1797149945198.jpg',
-  archivalPaperGrain: '/src/assets/images/archival_paper_grain_1797149947673.jpg',
-  defaultPortrait: '/src/assets/images/builder_portrait_avatar_1797149949100.jpg',
-} as const;
