@@ -31,12 +31,6 @@ Run directly from GitHub (no clone or npm install required):
 npx -y github:abdullahsajid0/AgentWrapped
 ```
 
-Or via npm once published:
-
-```bash
-npx agent-wrap@latest
-```
-
 The scanner:
 1. Reads your local 2026 agent logs strictly read-only.
 2. Saves a sanitized `my-2026-wrapped.json` file to your Desktop (or current directory).

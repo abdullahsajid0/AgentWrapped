@@ -72,7 +72,6 @@ export function WrappedOverviewView({
   onGoToImport,
 }: WrappedOverviewViewProps) {
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>(ALL_AGENT_IDS);
-  const [cmdSource, setCmdSource] = useState<'npx' | 'github'>('npx');
   const [showCmdOptions, setShowCmdOptions] = useState(false);
   const [demoPreset, setDemoPreset] = useState<'multi-agent' | 'antigravity-codex'>('multi-agent');
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -102,12 +101,12 @@ export function WrappedOverviewView({
   const tailoredCommand = useMemo(
     () =>
       buildTailoredCliCommand({
-        source: cmdSource,
+        source: 'github',
         selectedAgents,
         allAgentCount: SCANNABLE_AGENTS.length,
         hideCosts,
       }),
-    [cmdSource, selectedAgents, hideCosts]
+    [selectedAgents, hideCosts]
   );
 
   const toggleAgent = (id: AgentId) => {
@@ -333,49 +332,18 @@ export function WrappedOverviewView({
                   <span className="text-xs font-medium text-[#525252]">
                     1. Scan locally in your terminal
                   </span>
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="inline-flex rounded-md bg-[#EFEFEF] p-0.5 text-[11px]"
-                      role="group"
-                      aria-label="Choose CLI runner"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setCmdSource('npx')}
-                        className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
-                          cmdSource === 'npx'
-                            ? 'bg-white text-[#111111] shadow-xs'
-                            : 'text-[#737373] hover:text-[#111111]'
-                        }`}
-                      >
-                        npx
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCmdSource('github')}
-                        className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
-                          cmdSource === 'github'
-                            ? 'bg-white text-[#111111] shadow-xs'
-                            : 'text-[#737373] hover:text-[#111111]'
-                        }`}
-                      >
-                        GitHub
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCmdOptions((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737373] hover:text-[#111111]"
-                    >
-                      <span>Filter</span>
-                      {showCmdOptions ? (
-                        <ChevronUp className="h-3 w-3" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCmdOptions((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737373] hover:text-[#111111]"
+                  >
+                    <span>Filter IDEs</span>
+                    {showCmdOptions ? (
+                      <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                  </button>
                 </div>
 
                 <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-[#111111] px-3.5 py-2.5 text-[#FAFAFA]">

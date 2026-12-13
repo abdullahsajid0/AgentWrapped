@@ -11,7 +11,6 @@ interface CliCommandModalProps {
 }
 
 export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps) {
-  const [source, setSource] = useState<'npx' | 'github'>('npx');
   const [jsonOnly, setJsonOnly] = useState(false);
   const [hideCosts, setHideCosts] = useState(false);
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>(() =>
@@ -75,13 +74,13 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
   const commandText = useMemo(
     () =>
       buildTailoredCliCommand({
-        source,
+        source: 'github',
         selectedAgents,
         allAgentCount: SCANNABLE_AGENTS.length,
         jsonOnly,
         hideCosts,
       }),
-    [source, selectedAgents, jsonOnly, hideCosts]
+    [selectedAgents, jsonOnly, hideCosts]
   );
 
   const handleCopy = async () => {
@@ -129,32 +128,11 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           read-only, drops prompts and code in memory, and saves your summary file locally.
         </p>
 
-        {/* Source & mode selector */}
+        {/* Options */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg bg-[#EAE5DC] p-1">
-            <button
-              type="button"
-              onClick={() => setSource('npx')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                source === 'npx'
-                  ? 'bg-white text-[#171614] shadow-xs'
-                  : 'text-[#6B665E] hover:text-[#171614]'
-              }`}
-            >
-              npx agent-wrap@latest
-            </button>
-            <button
-              type="button"
-              onClick={() => setSource('github')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                source === 'github'
-                  ? 'bg-white text-[#171614] shadow-xs'
-                  : 'text-[#6B665E] hover:text-[#171614]'
-              }`}
-            >
-              GitHub Direct
-            </button>
-          </div>
+          <span className="font-mono text-xs text-[#57534E]">
+            Runs directly from GitHub · no install required
+          </span>
 
           <div className="flex items-center gap-4 text-xs text-[#57534E]">
             <label className="inline-flex cursor-pointer items-center gap-1.5">
