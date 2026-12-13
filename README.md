@@ -5,9 +5,9 @@
 Turn your local **Claude Code**, **OpenAI Codex CLI**, **Google Antigravity**, **Cursor**, **Gemini CLI**, **Windsurf**, and **OpenCode** logs into crisp, shareable **2026 Year in Code** posters, 8-slide PDF decks, and carousel packs for **TikTok / Reels (9:16)**, **LinkedIn (4:5)**, and **X (16:9)**.
 
 ![Local-First](https://img.shields.io/badge/Privacy-100%25_Local_Scan-126E4D?style=flat-square)
-![Agents](https://img.shields.io/badge/Supported_Agents-7_IDEs_%26_CLIs-1841C4?style=flat-square)
-![Node](https://img.shields.io/badge/Node-%3E%3D22.5.0-171614?style=flat-square)
-![TypeScript](https://img.shields.io/badge/TypeScript-React_19_%2B_Express-57534E?style=flat-square)
+![npm](https://img.shields.io/npm/v/%40abdullahsajid0%2Fagent-wrap?style=flat-square&color=1841C4)
+![Agents](https://img.shields.io/badge/Supported_Agents-7_IDEs_%26_CLIs-111111?style=flat-square)
+![Node](https://img.shields.io/badge/Node-%3E%3D22.5.0-525252?style=flat-square)
 
 **Repository:** [github.com/abdullahsajid0/AgentWrapped](https://github.com/abdullahsajid0/AgentWrapped)
 
@@ -25,16 +25,16 @@ Turn your local **Claude Code**, **OpenAI Codex CLI**, **Google Antigravity**, *
 
 ### Option A: Zero-Install Terminal Scan (Recommended)
 
-Run directly from GitHub (no clone or npm install required):
-
-```bash
-npx -y github:abdullahsajid0/AgentWrapped
-```
-
-Or via npm once published:
+Run via npm:
 
 ```bash
 npx @abdullahsajid0/agent-wrap@latest
+```
+
+Or run directly from GitHub:
+
+```bash
+npx -y github:abdullahsajid0/AgentWrapped
 ```
 
 The scanner:
@@ -86,10 +86,10 @@ Open the web app, copy the tailored CLI command if needed, or drag and drop `my-
 
 ```bash
 # Scan only Claude Code + Codex CLI
-npx -y github:abdullahsajid0/AgentWrapped --agents claude-code,codex
+npx @abdullahsajid0/agent-wrap@latest --agents claude-code,codex
 
 # Hide API-equivalent USD estimates & write JSON directly without opening a browser
-npx -y github:abdullahsajid0/AgentWrapped --no-cost --out my-2026-wrapped.json
+npx @abdullahsajid0/agent-wrap@latest --no-cost --out my-2026-wrapped.json
 ```
 
 | Flag | Description | Default |
