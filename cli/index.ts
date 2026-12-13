@@ -124,6 +124,14 @@ function resolveDefaultOutputPath(year: number): string {
 }
 
 function toSessionRecord(ev: CanonicalUsageEvent, idx: number): SessionRecord {
+  // OpenAI Codex & Antigravity nest reasoning inside total outputTokens; split cleanly so
+  // SessionRecord.outputTokens + SessionRecord.reasoningTokens never double-counts reasoning.
+  const reasoning = Math.max(0, ev.reasoningTokens);
+  const visibleOutput =
+    reasoning > 0 && ev.outputTokens >= reasoning
+      ? ev.outputTokens - reasoning
+      : ev.outputTokens;
+
   return {
     id: `local-${ev.agent}-${idx}`,
     sourceId: 'local-cli-scan',
@@ -132,10 +140,10 @@ function toSessionRecord(ev: CanonicalUsageEvent, idx: number): SessionRecord {
     timestamp: new Date(ev.timestampMs).toISOString(),
     // Total input tokens = fresh input + cache read + cache creation (matches Anthropic / ccusage accounting)
     inputTokens: ev.freshInputTokens + ev.cacheReadTokens + ev.cacheCreateTokens,
-    outputTokens: ev.outputTokens,
+    outputTokens: visibleOutput,
     cacheCreationTokens: ev.cacheCreateTokens,
     cachedTokens: ev.cacheReadTokens,
-    reasoningTokens: ev.reasoningTokens,
+    reasoningTokens: reasoning,
     sessions: 1,
     toolCalls: Math.max(1, ev.toolsUsed.length),
     project: ev.projectKey,
@@ -175,13 +183,13 @@ function renderFallbackLocalPage(opts: {
   records: SessionRecord[];
 }): string {
   const totalTokens = opts.records.reduce(
-    (sum, r) => sum + r.inputTokens + r.outputTokens,
+    (sum, r) => sum + r.inputTokens + r.outputTokens + r.reasoningTokens,
     0
   );
   const byAgent = new Map<string, number>();
   const activeDays = new Set<string>();
   for (const r of opts.records) {
-    const t = r.inputTokens + r.outputTokens;
+    const t = r.inputTokens + r.outputTokens + r.reasoningTokens;
     byAgent.set(r.agent, (byAgent.get(r.agent) ?? 0) + t);
     activeDays.add(r.timestamp.slice(0, 10));
   }
