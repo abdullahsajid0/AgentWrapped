@@ -7,19 +7,20 @@ description: >-
   prompts, source code, or secrets.
 ---
 
-# AgentPass 2026 — Local AI Agents Wrapped Skill
+# AgentWrapped (`AgentPass 2026`) — Local AI Agents Wrapped Skill
+
+Repository: https://github.com/abdullahsajid0/AgentWrapped
 
 When the user asks to generate their **2026 AI Agents Wrapped** or **AgentPass 2026**:
 
 1. **Strict Privacy Boundary**: Never read, print, summarize, or upload raw user prompts, assistant messages, API keys, or source diffs. Only invoke the read-only local scanner.
-2. **Run the Zero-Upload Local Scanner**:
-   - Inside this repository:
+2. **Run the Zero-Upload 1-Line Local Scanner**:
+   ```bash
+   npx -y github:abdullahsajid0/AgentWrapped
+   ```
+   - Or export directly to a specific file without opening a browser:
      ```bash
-     npm run scan -- --year 2026 --redact
-     ```
-   - Or export a sanitized Desktop summary JSON (`~/Desktop/my-2026-wrapped.json`) to drop into the hosted AgentPass 2026 web app:
-     ```bash
-     npm run scan -- --year 2026 --redact --html
+     npx -y github:abdullahsajid0/AgentWrapped --out my-2026-wrapped.json
      ```
 3. **Supported Flags**:
    - `--year 2026` — Filter events to the target calendar year.

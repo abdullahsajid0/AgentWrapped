@@ -254,9 +254,118 @@ export const cursorAdapter: AgentAdapter = {
   },
 };
 
+function createGenericJsonlAdapter(config: {
+  id: AgentId;
+  displayName: string;
+  getRoots: (env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string) => string[];
+}): AgentAdapter {
+  return {
+    id: config.id,
+    displayName: config.displayName,
+    async discoverSources(env, platform) {
+      const home = os.homedir();
+      const files = new Set<string>();
+      for (const root of config.getRoots(env, platform, home)) {
+        for (const f of walkFiles(root, (p) => p.endsWith('.jsonl') || p.endsWith('.json'))) {
+          files.add(f);
+        }
+      }
+      return Array.from(files);
+    },
+    async *parse(sources, opts) {
+      for (const file of sources) {
+        let raw: string;
+        try {
+          raw = fs.readFileSync(file, 'utf8');
+        } catch {
+          continue;
+        }
+        const statMs = fs.statSync(file).mtimeMs;
+        const lines = file.endsWith('.jsonl') ? raw.split(/\r?\n/) : [raw];
+        const projectKey = opts.redactor.mask(path.basename(path.dirname(file)), opts.redactProjects);
+        const sessionId = hashId(path.basename(file), opts.sessionSalt);
+        let turnIdx = 0;
+
+        for (const line of lines) {
+          if (!line.includes('token') && !line.includes('usage')) continue;
+          let obj: Record<string, unknown>;
+          try {
+            obj = JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const msg = obj.message && typeof obj.message === 'object' ? (obj.message as Record<string, unknown>) : undefined;
+          const usage = (msg?.usage ?? obj.tokens ?? obj.usage) as Record<string, unknown> | undefined;
+          if (!usage || typeof usage !== 'object') continue;
+
+          const input = Math.max(0, Number(usage.input_tokens ?? usage.input ?? usage.prompt_tokens ?? 0) || 0);
+          const output = Math.max(0, Number(usage.output_tokens ?? usage.output ?? usage.completion_tokens ?? 0) || 0);
+          const cacheRead = Math.max(0, Number(usage.cache_read_input_tokens ?? usage.cached_input_tokens ?? usage.cached ?? 0) || 0);
+          const cacheCreate = Math.max(0, Number(usage.cache_creation_input_tokens ?? usage.cacheCreationTokens ?? 0) || 0);
+          const reasoning = Math.max(0, Number(usage.reasoning_output_tokens ?? usage.thoughts ?? 0) || 0);
+          if (input + output + cacheRead + cacheCreate + reasoning === 0) continue;
+
+          const ts = typeof obj.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
+          const timestampMs = Number.isFinite(ts) ? ts : statMs;
+          if (timestampMs < opts.sinceMs || timestampMs > opts.untilMs) continue;
+
+          turnIdx += 1;
+          yield {
+            agent: config.id,
+            sessionId,
+            turnId: `${sessionId}-${turnIdx}`,
+            timestampMs,
+            model: String(msg?.model ?? obj.model ?? `${config.id}-model`),
+            projectKey,
+            freshInputTokens: Math.max(0, input - cacheRead),
+            outputTokens: output,
+            cacheReadTokens: cacheRead,
+            cacheCreateTokens: cacheCreate,
+            reasoningTokens: reasoning,
+            toolsUsed: [],
+            isSubagent: false,
+            tokenQuality: config.id === 'windsurf' ? 'estimated' : 'exact',
+            timestampQuality: Number.isFinite(ts) ? 'exact' : 'file',
+          };
+        }
+      }
+    },
+    getCoverageNotes() {
+      return {
+        qualitySummary:
+          config.id === 'windsurf'
+            ? 'Estimated from local JSON/JSONL logs'
+            : 'Exact token counts from local JSON/JSONL logs',
+      };
+    },
+  };
+}
+
+export const geminiCliAdapter = createGenericJsonlAdapter({
+  id: 'gemini-cli',
+  displayName: 'Gemini CLI',
+  getRoots: (_env, _platform, home) => [path.join(home, '.gemini', 'tmp')],
+});
+
+export const windsurfAdapter = createGenericJsonlAdapter({
+  id: 'windsurf',
+  displayName: 'Windsurf',
+  getRoots: (_env, _platform, home) => [path.join(home, '.codeium', 'windsurf')],
+});
+
+export const opencodeAdapter = createGenericJsonlAdapter({
+  id: 'opencode',
+  displayName: 'OpenCode',
+  getRoots: (_env, _platform, home) => [path.join(home, '.local', 'share', 'opencode')],
+});
+
 export const TIER_1_ADAPTERS: readonly AgentAdapter[] = [
   claudeCodeAdapter,
   codexAdapter,
   antigravityAdapter,
   cursorAdapter,
+  geminiCliAdapter,
+  windsurfAdapter,
+  opencodeAdapter,
 ];
+

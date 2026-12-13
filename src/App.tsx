@@ -14,6 +14,7 @@ import { WrappedStoryView, type PublicWrapSnapshot } from './modules/wrapped_sto
 import { SessionLedgerView } from './modules/session_ledger';
 import { ExportModal } from './modules/passport_export';
 import { formatCompactTokens, formatCurrencyUsd } from './core/utils/formatters';
+import { PROJECT_META } from './core/config/projectMeta';
 
 const STORAGE_KEYS = {
   profile: 'agentpass_2026_profile_v1',
@@ -345,7 +346,18 @@ export default function App() {
 
       <footer className="border-t border-stone-200/80 py-6 text-center text-xs text-stone-500">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6 lg:px-8">
-          <span>AgentPass 2026 · Hybrid Local-First AI Agents Wrapped</span>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span>AgentPass 2026 · Hybrid Local-First AI Agents Wrapped</span>
+            <span aria-hidden="true">·</span>
+            <a
+              href={PROJECT_META.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-mono text-[#1B365D] underline decoration-stone-300 underline-offset-4 hover:decoration-[#1B365D]"
+            >
+              github.com/{PROJECT_META.githubSlug}
+            </a>
+          </div>
           <span>100% local parsing · Opt-in redacted share links with instant revocation</span>
         </div>
       </footer>

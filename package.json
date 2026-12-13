@@ -6,14 +6,24 @@
   "engines": {
     "node": ">=22.5.0"
   },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdullahsajid0/AgentWrapped.git"
+  },
+  "homepage": "https://github.com/abdullahsajid0/AgentWrapped#readme",
+  "bugs": {
+    "url": "https://github.com/abdullahsajid0/AgentWrapped/issues"
+  },
   "bin": {
-    "ai-agents-wrapped": "./cli/index.ts"
+    "agent-wrapped": "./bin/agent-wrapped.mjs",
+    "ai-agents-wrapped": "./bin/agent-wrapped.mjs"
   },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production tsx server.ts",
-    "scan": "tsx cli/index.ts",
-    "build": "vite build",
+    "scan": "node bin/agent-wrapped.mjs",
+    "build:cli": "esbuild cli/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=bin/agent-wrapped.mjs",
+    "build": "npm run build:cli && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

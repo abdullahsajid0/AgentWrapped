@@ -283,6 +283,8 @@ function renderDynamicOgSvg(p: PublishedWrapPayload): string {
   <text x="740" y="514" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">CACHE HIT RATE</text>
   <text x="740" y="546" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="700" fill="#14532D">${p.cacheHitRatePct.toFixed(1)}%</text>
 
+  <text x="84" y="546" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#78716C">github.com/abdullahsajid0/AgentWrapped</text>
+
   <text x="955" y="514" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">API VALUE</text>
   <text x="955" y="546" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="700" fill="#181715">${escapeXml(costText)}</text>
 </svg>`;

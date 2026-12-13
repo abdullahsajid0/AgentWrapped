@@ -79,17 +79,18 @@ function getWindowsPaths(selectedAgents: AgentId[]): string[] {
 }
 
 /**
- * Generates a self-contained downloadable scanner script (no external packages needed).
+ * Generates a self-contained downloadable scanner script (zero npm/npx needed).
  * Strips all prompts and code — exports ONLY numeric token totals, timestamps, models, and folder names.
  */
 export function buildLocalCollectorScript(selectedAgents: AgentId[], shell: ShellKind): string {
   if (shell === 'windows') {
     const pathArray = getWindowsPaths(selectedAgents).join(', ');
-    return `# AgentPass 2026 — Local Privacy-First Scanner (Windows PowerShell)
+    return `# AgentWrapped 2026 — Local Privacy-First Scanner (Windows PowerShell)
 # Reads ONLY token counts, dates, model names, and project folder names.
 # Zero prompts, zero source code, zero internet access.
 
-$OutFile = "$HOME\\Desktop\\my-2026-wrapped.json"
+$DesktopDir = if (Test-Path "$HOME\\Desktop") { "$HOME\\Desktop" } elseif (Test-Path "$HOME\\OneDrive\\Desktop") { "$HOME\\OneDrive\\Desktop" } else { (Get-Location).Path }
+$OutFile = Join-Path $DesktopDir "my-2026-wrapped.json"
 $Roots = @(${pathArray})
 $Records = New-Object System.Collections.Generic.List[Object]
 
@@ -140,12 +141,14 @@ Write-Host "Done! Saved $($Records.Count) private 2026 records to $OutFile"
 
   const dirList = getMacLinuxPaths(selectedAgents).join(' ');
   return `#!/usr/bin/env bash
-# AgentPass 2026 — Local Privacy-First Scanner (macOS / Linux)
+# AgentWrapped 2026 — Local Privacy-First Scanner (macOS / Linux)
 # Reads ONLY token counts, dates, model names, and project folder names.
 # Zero prompts, zero source code, zero internet access.
 
 set -euo pipefail
-OUT_FILE="$HOME/Desktop/my-2026-wrapped.json"
+OUT_DIR="$HOME/Desktop"
+[ -d "$OUT_DIR" ] || OUT_DIR="$PWD"
+OUT_FILE="$OUT_DIR/my-2026-wrapped.json"
 
 node -e '
 const fs = require("fs");
@@ -168,7 +171,9 @@ function detectAgent(p) {
 
 function walk(dir) {
   if (!fs.existsSync(dir)) return;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full);
     else if (full.endsWith(".jsonl") || full.endsWith(".json")) parseFile(full);
@@ -178,7 +183,8 @@ function walk(dir) {
 function parseFile(file) {
   const agent = detectAgent(file);
   const project = path.basename(path.dirname(file));
-  const raw = fs.readFileSync(file, "utf8");
+  let raw;
+  try { raw = fs.readFileSync(file, "utf8"); } catch { return; }
   const lines = file.endsWith(".jsonl") ? raw.split(/\\r?\\n/) : [raw];
   for (const line of lines) {
     if (!line.includes("token")) continue;
@@ -214,15 +220,15 @@ console.log("Done! Saved " + records.length + " private 2026 records -> " + outF
 }
 
 /**
- * Compact 1-line copy-and-paste command for Terminal / PowerShell
- * that runs locally with zero external installs and writes my-2026-wrapped.json to Desktop.
+ * Clean, cross-platform 1-line `npx` command backed by the bundled ESM CLI
+ * (`bin/agent-wrapped.mjs` in https://github.com/abdullahsajid0/AgentWrapped).
+ * Works identically on macOS Terminal, Linux bash/zsh, and Windows PowerShell/CMD.
  */
-export function buildOneLineScanCommand(selectedAgents: AgentId[], shell: ShellKind): string {
-  if (shell === 'windows') {
-    const pathArray = getWindowsPaths(selectedAgents).join(',');
-    return `powershell -NoProfile -Command "$o='$HOME\\Desktop\\my-2026-wrapped.json';$r=@();foreach($d in @(${pathArray})){if(Test-Path $d){Get-ChildItem $d -Recurse -Include *.jsonl,*.json -EA 0|ForEach-Object{$f=$_.FullName;$p=Split-Path -Leaf (Split-Path -Parent $f);foreach($l in Get-Content $f -EA 0){if($l -match 'token'){try{$j=$l|ConvertFrom-Json;$u=$j.message.usage;if(!$u){$u=$j.payload.info.last_token_usage};if(!$u){$u=$j.tokens};if(!$u){$u=$j.usage};if($u){$r+=[pscustomobject]@{agent=$f;model=$j.model;timestamp=$j.timestamp;inputTokens=[int]($u.input_tokens+$u.input+$u.prompt_tokens);outputTokens=[int]($u.output_tokens+$u.output+$u.completion_tokens);cacheCreationTokens=[int]($u.cache_creation_input_tokens+$u.cacheCreationTokens);cachedTokens=[int]($u.cache_read_input_tokens+$u.cached_input_tokens+$u.cached);reasoningTokens=[int]($u.reasoning_output_tokens+$u.thoughts);project=$p}}}catch{}}}}}};@{year=2026;records=$r}|ConvertTo-Json -Depth 4|Set-Content $o -Encoding UTF8;Write-Host ('Saved '+$r.Count+' records to '+$o)"`;
+export function buildOneLineScanCommand(selectedAgents: AgentId[], _shell?: ShellKind): string {
+  const base = 'npx -y github:abdullahsajid0/AgentWrapped';
+  const allCount = SCANNABLE_AGENTS.length;
+  if (selectedAgents.length === 0 || selectedAgents.length >= allCount) {
+    return base;
   }
-
-  const dirList = getMacLinuxPaths(selectedAgents).join(' ');
-  return `node -e 'const fs=require("fs"),p=require("path"),out=process.argv[1],r=[];const w=d=>{if(!fs.existsSync(d))return;for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory())w(f);else if(/\\.jsonl?$/.test(f)){const pr=p.basename(p.dirname(f)),raw=fs.readFileSync(f,"utf8");for(const l of f.endsWith(".jsonl")?raw.split(/\\r?\\n/):[raw]){if(!l.includes("token"))continue;try{const o=JSON.parse(l),u=o?.message?.usage||o?.payload?.info?.last_token_usage||o?.tokens||o?.usage;if(!u)continue;const i=+(u.input_tokens||u.input||u.prompt_tokens||0),ou=+(u.output_tokens||u.output||u.completion_tokens||0),cw=+(u.cache_creation_input_tokens||u.cacheCreationTokens||0),cr=+(u.cache_read_input_tokens||u.cached_input_tokens||u.cached||0),re=+(u.reasoning_output_tokens||u.thoughts||0);if(i+ou+cr+re>0)r.push({agent:f,model:o?.message?.model||o?.model||"local-model",timestamp:o?.timestamp||new Date(fs.statSync(f).mtimeMs).toISOString(),inputTokens:i,outputTokens:ou,cacheCreationTokens:cw,cachedTokens:cr,reasoningTokens:re,project:pr})}catch{}}}}};process.argv.slice(2).forEach(w);fs.writeFileSync(out,JSON.stringify({year:2026,records:r}));console.log("Saved "+r.length+" records -> "+out)' "$HOME/Desktop/my-2026-wrapped.json" ${dirList}`;
+  return `${base} --agents ${selectedAgents.join(',')}`;
 }

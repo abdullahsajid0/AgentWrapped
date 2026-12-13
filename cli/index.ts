@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * AgentPass 2026 — Hybrid Local CLI (Zero-Install Local Telemetry -> Interactive Web Story)
+ * AgentWrapped (`AgentPass 2026`) — Zero-Install Local CLI
+ * Run in one line: npx -y github:abdullahsajid0/AgentWrapped
  *
  * Security & Privacy Guarantees:
  * - Opens local agent files strictly read-only; discards prompts/code/tool args immediately.
  * - Binds loopback preview server strictly to 127.0.0.1 on OS-assigned port (port: 0).
  * - Requires per-run random hex token passed via URL fragment (#token=...), verified via timingSafeEqual.
- * - Zero Access-Control-Allow-Origin: * headers, zero outbound network requests by default.
+ * - Zero Access-Control-Allow-Origin: * headers, zero outbound network requests.
  */
 
 import http from 'node:http';
@@ -25,6 +26,7 @@ const __dirname = path.dirname(__filename);
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 
 interface CliFlags {
+  help: boolean;
   year: number;
   sinceMs: number;
   untilMs: number;
@@ -34,14 +36,17 @@ interface CliFlags {
   htmlOut: boolean;
   openBrowser: boolean;
   outFile?: string;
+  agentsFilter: Set<string> | null;
 }
 
 function parseFlags(argv: string[]): CliFlags {
+  const help = argv.includes('--help') || argv.includes('-h');
   const yearIdx = argv.indexOf('--year');
   const year = yearIdx !== -1 && argv[yearIdx + 1] ? Number(argv[yearIdx + 1]) || 2026 : 2026;
   const sinceIdx = argv.indexOf('--since');
   const untilIdx = argv.indexOf('--until');
   const outIdx = argv.indexOf('--out');
+  const agentsIdx = argv.indexOf('--agents');
 
   const sinceMs =
     sinceIdx !== -1 && argv[sinceIdx + 1]
@@ -52,7 +57,17 @@ function parseFlags(argv: string[]): CliFlags {
       ? Date.parse(argv[untilIdx + 1]) || Date.UTC(year, 11, 31, 23, 59, 59)
       : Date.UTC(year, 11, 31, 23, 59, 59);
 
+  let agentsFilter: Set<string> | null = null;
+  if (agentsIdx !== -1 && argv[agentsIdx + 1]) {
+    const parsed = argv[agentsIdx + 1]
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (parsed.length > 0) agentsFilter = new Set(parsed);
+  }
+
   return {
+    help,
     year,
     sinceMs,
     untilMs,
@@ -62,7 +77,50 @@ function parseFlags(argv: string[]): CliFlags {
     htmlOut: argv.includes('--html'),
     openBrowser: !argv.includes('--no-open'),
     outFile: outIdx !== -1 ? argv[outIdx + 1] : undefined,
+    agentsFilter,
   };
+}
+
+function printHelp(): void {
+  console.log(`
+AgentWrapped (AgentPass 2026) — 100% Local AI Agents Wrapped Scanner
+Repo: https://github.com/abdullahsajid0/AgentWrapped
+
+Usage:
+  npx -y github:abdullahsajid0/AgentWrapped [options]
+
+Options:
+  --year <YYYY>         Target calendar year (default: 2026)
+  --agents <list>       Comma-separated agents (claude-code,codex,antigravity,cursor,gemini-cli,windsurf,opencode)
+  --since <YYYY-MM-DD>  Custom start date
+  --until <YYYY-MM-DD>  Custom end date
+  --no-redact           Keep workspace folder names instead of Project A, Project B
+  --no-cost             Hide API-equivalent USD values
+  --out <path>          Write sanitized JSON summary to a specific path and exit
+  --json                Print sanitized JSON summary to stdout and exit
+  --no-open             Do not auto-open the browser preview
+  -h, --help            Show this help message
+`);
+}
+
+function resolveDefaultOutputPath(year: number): string {
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, 'Desktop'),
+    path.join(home, 'OneDrive', 'Desktop'),
+    process.cwd(),
+    home,
+  ];
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+        return path.join(dir, `my-${year}-wrapped.json`);
+      }
+    } catch {
+      // Try next directory
+    }
+  }
+  return path.resolve(`my-${year}-wrapped.json`);
 }
 
 function toSessionRecord(ev: CanonicalUsageEvent, idx: number): SessionRecord {
@@ -94,6 +152,107 @@ function openUrlInBrowser(url: string): void {
   }
 }
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatCompact(n: number): string {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+function renderFallbackLocalPage(opts: {
+  year: number;
+  savedPath: string;
+  records: SessionRecord[];
+}): string {
+  const totalTokens = opts.records.reduce(
+    (sum, r) => sum + r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens,
+    0
+  );
+  const byAgent = new Map<string, number>();
+  const activeDays = new Set<string>();
+  for (const r of opts.records) {
+    const t = r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens;
+    byAgent.set(r.agent, (byAgent.get(r.agent) ?? 0) + t);
+    activeDays.add(r.timestamp.slice(0, 10));
+  }
+  const agentRows = Array.from(byAgent.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(
+      ([agent, tok]) =>
+        `<div class="row"><span>${escapeHtml(agent)}</span><strong>${escapeHtml(formatCompact(tok))} tokens</strong></div>`
+    )
+    .join('');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AgentWrapped ${opts.year} — Local Loopback Summary</title>
+<style>
+  body { margin:0; font-family: ui-sans-serif, system-ui, sans-serif; background:#F7F4EE; color:#181715; }
+  .wrap { max-width: 720px; margin: 48px auto; padding: 32px; background:#fff; border:1px solid #e5e0d5; border-radius:14px; }
+  .kicker { font-family: ui-monospace, Menlo, monospace; font-size:12px; color:#1B365D; letter-spacing:0.08em; text-transform:uppercase; }
+  h1 { font-family: Georgia, serif; font-size:44px; margin:12px 0 6px; color:#1B365D; }
+  p { color:#57534E; font-size:14px; line-height:1.6; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:24px 0; padding:16px 0; border-top:1px solid #e7e5e4; border-bottom:1px solid #e7e5e4; }
+  .stat span { display:block; font-size:12px; color:#78716C; }
+  .stat strong { font-family: ui-monospace, Menlo, monospace; font-size:22px; }
+  .rows { margin:16px 0 24px; }
+  .row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px dashed #e7e5e4; font-family: ui-monospace, Menlo, monospace; font-size:13px; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  button, a.btn { cursor:pointer; border-radius:8px; padding:10px 16px; font-size:13px; font-weight:600; text-decoration:none; border:1px solid #d6d3d1; background:#fff; color:#181715; }
+  button.primary { background:#1B365D; color:#F7F4EE; border-color:#1B365D; }
+  code { font-family: ui-monospace, Menlo, monospace; background:#FBF9F4; padding:2px 6px; border-radius:4px; font-size:12px; }
+</style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="kicker">AgentWrapped ${opts.year} · 127.0.0.1 Loopback Only · Zero Cloud Upload</div>
+    <h1>${escapeHtml(formatCompact(totalTokens))} tokens</h1>
+    <p>Sanitized local telemetry saved to <code>${escapeHtml(opts.savedPath)}</code>. Drop this JSON file into AgentPass 2026 (<strong>Add Data</strong>) to unlock your full 8-slide Wrapped and Developer Passport.</p>
+    <div class="grid">
+      <div class="stat"><span>Turns Scanned</span><strong>${opts.records.length.toLocaleString('en-US')}</strong></div>
+      <div class="stat"><span>Active Days</span><strong>${activeDays.size}</strong></div>
+      <div class="stat"><span>Agents Found</span><strong>${byAgent.size}</strong></div>
+    </div>
+    <div class="rows">${agentRows || '<p>No local 2026 agent logs found in default folders.</p>'}</div>
+    <div class="actions">
+      <button class="primary" id="dlBtn">Download my-${opts.year}-wrapped.json</button>
+      <a class="btn" href="https://github.com/abdullahsajid0/AgentWrapped" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+    </div>
+  </main>
+  <script>
+    const hash = window.location.hash;
+    const m = hash.match(/^#token=([a-f0-9]{32,128})$/i);
+    const token = m ? m[1] : '';
+    if (token) history.replaceState(null, '', window.location.pathname);
+    document.getElementById('dlBtn').addEventListener('click', async () => {
+      const res = await fetch('/api/local-summary', { headers: { 'X-AgentPass-Token': token } });
+      if (!res.ok) return;
+      const text = await res.text();
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'my-${opts.year}-wrapped.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>`;
+}
+
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -108,16 +267,25 @@ const MIME_TYPES: Record<string, string> = {
 
 async function run(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
+  if (flags.help) {
+    printHelp();
+    return;
+  }
+
   const redactor = new ProjectRedactor();
   const sessionSalt = randomBytes(16).toString('hex');
   const allEvents: CanonicalUsageEvent[] = [];
 
+  const activeAdapters = flags.agentsFilter
+    ? TIER_1_ADAPTERS.filter((a) => flags.agentsFilter!.has(a.id))
+    : TIER_1_ADAPTERS;
+
   if (!flags.jsonOut) {
-    console.log(`\nAgentPass ${flags.year} — 100% Local AI Agent Scanner`);
+    console.log(`\nAgentWrapped ${flags.year} — 100% Local AI Agent Scanner`);
     console.log('Read-only scan · Zero prompts or code leave your machine\n');
   }
 
-  for (const adapter of TIER_1_ADAPTERS) {
+  for (const adapter of activeAdapters) {
     const sources = await adapter.discoverSources(process.env, process.platform);
     let count = 0;
     for await (const ev of adapter.parse(sources, {
@@ -157,20 +325,26 @@ async function run(): Promise<void> {
     return;
   }
 
-  // Always offer desktop file drop compatibility when --out is specified
   if (flags.outFile) {
     fs.writeFileSync(flags.outFile, JSON.stringify(payload, null, 2), 'utf8');
-    console.log(`\nSaved sanitized summary -> ${flags.outFile}`);
+    console.log(`\nSaved sanitized summary (${records.length} turns) -> ${flags.outFile}`);
     return;
   }
 
-  if (flags.htmlOut || !fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
-    const outPath = path.join(os.homedir(), 'Desktop', `my-${flags.year}-wrapped.json`);
-    fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf8');
-    console.log(`\nSaved sanitized ${flags.year} Wrapped dataset -> ${outPath}`);
-    console.log('Drop this file into AgentPass 2026 (Add Data) to explore your interactive Wrapped.\n');
+  // Always write the drop-ready JSON file safely (Desktop -> OneDrive Desktop -> cwd)
+  const savedPath = resolveDefaultOutputPath(flags.year);
+  fs.writeFileSync(savedPath, JSON.stringify(payload, null, 2), 'utf8');
+  console.log(`\nSaved sanitized ${flags.year} dataset (${records.length} turns) -> ${savedPath}`);
+
+  if (flags.htmlOut || !flags.openBrowser) {
+    console.log('Drop this file into AgentPass 2026 (Add Data) to open your interactive Wrapped.\n');
     return;
   }
+
+  const hasBuiltWebApp = fs.existsSync(path.join(DIST_DIR, 'index.html'));
+  const fallbackHtml = hasBuiltWebApp
+    ? ''
+    : renderFallbackLocalPage({ year: flags.year, savedPath, records });
 
   // Start ephemeral loopback server strictly bound to 127.0.0.1 on random port (0)
   const runToken = randomBytes(24).toString('hex');
@@ -208,13 +382,20 @@ async function run(): Promise<void> {
       return;
     }
 
+    if (!hasBuiltWebApp) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fallbackHtml);
+      return;
+    }
+
     // Strict static asset path confinement inside DIST_DIR
     const cleanRel = reqUrl.pathname === '/' ? 'index.html' : reqUrl.pathname.replace(/^\/+/, '');
     const resolved = path.resolve(DIST_DIR, cleanRel);
     const isInside = resolved === DIST_DIR || resolved.startsWith(DIST_DIR + path.sep);
-    const targetFile = isInside && fs.existsSync(resolved) && fs.statSync(resolved).isFile()
-      ? resolved
-      : path.join(DIST_DIR, 'index.html');
+    const targetFile =
+      isInside && fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+        ? resolved
+        : path.join(DIST_DIR, 'index.html');
 
     const ext = path.extname(targetFile).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
@@ -227,11 +408,9 @@ async function run(): Promise<void> {
     const url = `http://127.0.0.1:${addr.port}/#token=${runToken}`;
     console.log(`\nLocal preview ready (127.0.0.1 only, zero cloud upload):`);
     console.log(`  ${url}\n`);
-    console.log('Press Ctrl+C to stop.');
+    console.log('Drop the saved JSON into the web app anytime, or press Ctrl+C to stop.');
     resetIdle(server);
-    if (flags.openBrowser) {
-      openUrlInBrowser(url);
-    }
+    openUrlInBrowser(url);
   });
 
   process.on('SIGINT', () => {
@@ -240,6 +419,6 @@ async function run(): Promise<void> {
 }
 
 run().catch((err) => {
-  console.error('AgentPass local scan failed:', err instanceof Error ? err.message : String(err));
+  console.error('AgentWrapped local scan failed:', err instanceof Error ? err.message : String(err));
   process.exit(1);
 });
