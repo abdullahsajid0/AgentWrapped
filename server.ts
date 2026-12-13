@@ -386,7 +386,9 @@ async function startServer(): Promise<void> {
     }
 
     const authHeader = String(req.headers.authorization || '');
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const headerToken = String(req.headers['x-delete-token'] || '').trim();
+    const token = bearerToken || headerToken;
     if (!token) {
       res.status(401).json({ error: 'Missing revocation token.' });
       return;
@@ -448,10 +450,12 @@ async function startServer(): Promise<void> {
           const found = wrapStore.get(shareMatch[1].toLowerCase());
           if (found) {
             const p = found.payload;
+            const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+            const imageUrl = appUrl ? `${appUrl}/api/og/${found.slug}` : `/api/og/${found.slug}`;
             template = injectOgMeta(template, {
-              title: `${p.fullName} (@${p.handle}) — ${formatCompact(p.totalTokens)} Tokens · AgentPass 2026`,
+              title: `${p.fullName} (@${p.handle}) — ${formatCompact(p.totalTokens)} Tokens · AgentWrapped 2026`,
               description: `${p.archetypeTitle} · ${p.activeDays} active days · ${p.cacheHitRatePct}% prompt cache hit rate.`,
-              imageUrl: `/api/og/${found.slug}`,
+              imageUrl,
             });
           }
         }
@@ -473,10 +477,12 @@ async function startServer(): Promise<void> {
         const found = wrapStore.get(shareMatch[1].toLowerCase());
         if (found) {
           const p = found.payload;
+          const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+          const imageUrl = appUrl ? `${appUrl}/api/og/${found.slug}` : `/api/og/${found.slug}`;
           html = injectOgMeta(html, {
-            title: `${p.fullName} (@${p.handle}) — ${formatCompact(p.totalTokens)} Tokens · AgentPass 2026`,
+            title: `${p.fullName} (@${p.handle}) — ${formatCompact(p.totalTokens)} Tokens · AgentWrapped 2026`,
             description: `${p.archetypeTitle} · ${p.activeDays} active days · ${p.cacheHitRatePct}% prompt cache hit rate.`,
-            imageUrl: `/api/og/${found.slug}`,
+            imageUrl,
           });
         }
       }
@@ -485,7 +491,7 @@ async function startServer(): Promise<void> {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AgentPass 2026 server listening on http://0.0.0.0:${PORT}`);
+    console.log(`AgentWrapped 2026 running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`);
   });
 }
 

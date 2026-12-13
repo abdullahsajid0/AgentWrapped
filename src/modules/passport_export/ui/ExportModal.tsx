@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, FolderArchive, X } from 'lucide-react';
 import type { AggregatedStats, HolderProfile, SessionRecord } from '../../../core/models/domain';
 import { buildIntegrityReport } from '../../../core/telemetry';
@@ -18,14 +18,64 @@ interface ExportModalProps {
   profile: HolderProfile;
   stats: AggregatedStats;
   records: readonly SessionRecord[];
+  hideCosts?: boolean;
   onClose: () => void;
 }
 
-export function ExportModal({ profile, stats, records, onClose }: ExportModalProps) {
+export function ExportModal({
+  profile,
+  stats,
+  records,
+  hideCosts = false,
+  onClose,
+}: ExportModalProps) {
   const [format, setFormat] = useState<SocialFormat>('linkedin');
   const [edition, setEdition] = useState<PrintEditionId>('cobalt');
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+
+    const handleClose = () => {
+      dialog.returnValue = '';
+      onClose();
+    };
+    dialog.addEventListener('close', handleClose);
+
+    // Progressive-enhancement light-dismiss fallback where <dialog closedby> is unsupported (e.g. Safari)
+    let cleanupBackdrop: (() => void) | undefined;
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      const onPointerDown = (e: PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onPointerUp = (e: PointerEvent) => {
+        if (pressedOutside && isOutside(e)) dialog.close();
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', onPointerDown);
+      dialog.addEventListener('pointerup', onPointerUp);
+      cleanupBackdrop = () => {
+        dialog.removeEventListener('pointerdown', onPointerDown);
+        dialog.removeEventListener('pointerup', onPointerUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      cleanupBackdrop?.();
+    };
+  }, [onClose]);
 
   const integrity = useMemo(
     () => buildIntegrityReport(records, stats.longestStreakDays),
@@ -33,8 +83,8 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
   );
 
   const insights = useMemo(
-    () => buildWrappedInsights(stats, integrity, false),
-    [stats, integrity]
+    () => buildWrappedInsights(stats, integrity, hideCosts),
+    [stats, integrity, hideCosts]
   );
 
   const activeSpec = SOCIAL_FORMATS.find((f) => f.id === format) ?? SOCIAL_FORMATS[1];
@@ -72,6 +122,7 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
       stats,
       integrity,
       insights,
+      hideCosts,
     });
     flashStatus(`Downloaded ${res.pageCount}-page Story PDF (${activeSpec.shortLabel})`);
   };
@@ -84,6 +135,7 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
       stats,
       integrity,
       insights,
+      hideCosts,
     });
     flashStatus(`Downloaded ${res.slideCount}-slide PNG Carousel (.zip)`);
   };
@@ -96,7 +148,7 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
       cacheHitRatePct: integrity.cleanCacheHitRatePct,
       archetypeTitle: integrity.archetype.title,
       isCarousel: true,
-      customLine: insights.memeLines[0],
+      customLine: insights.usageSummaryLine,
       builderGrade: insights.builderGrade,
     });
     try {
@@ -109,31 +161,28 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171614]/55 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="export-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-[#E2DDD4] bg-[#FAF8F4] p-0 text-[#171614] shadow-xl"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#E2DDD4] bg-[#FAF8F4] p-6 text-[#171614] shadow-xl sm:p-8">
+      <div className="p-6 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-[#6B665E]">
               100% On-Device Export · Single Card, Full Story PDF, or Carousel
             </p>
-            <h2
+            <h1
               id="export-modal-title"
               className="mt-1 font-display text-2xl font-bold tracking-tight text-[#171614]"
             >
               Export for TikTok, LinkedIn, or X
-            </h2>
+            </h1>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             aria-label="Close export studio"
             className="rounded-lg p-2 text-[#6B665E] transition-colors hover:bg-[#EAE5DC] hover:text-[#171614]"
           >
@@ -159,9 +208,9 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
           ))}
         </div>
 
-        {/* Print edition selector for Single Poster */}
+        {/* Print edition selector */}
         <div className="mt-5">
-          <p className="text-xs text-[#6B665E]">Single Card Print Palette</p>
+          <p className="text-xs text-[#6B665E]">Print Edition Palette</p>
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(Object.keys(PRINT_EDITIONS) as PrintEditionId[]).map((id) => {
               const ed = PRINT_EDITIONS[id];
@@ -192,6 +241,7 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
         <div className="mt-6 flex flex-col gap-2.5">
           <button
             type="button"
+            autoFocus
             onClick={handleDownloadFullPdf}
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1841C4] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#13349F]"
           >
@@ -246,6 +296,6 @@ export function ExportModal({ profile, stats, records, onClose }: ExportModalPro
           </p>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -46,6 +46,8 @@ export interface StoryDeckRenderOptions {
   hideCosts?: boolean;
   insights?: WrappedInsights;
   activeLine?: string;
+  /** Frames each slide as a rounded card on a gallery page margin for PDF export */
+  framed?: boolean;
 }
 
 interface SlidePalette {
@@ -258,10 +260,10 @@ function drawRadialSignature(
 
   ctx.fillStyle = palette.muted;
   ctx.textAlign = 'center';
-  ctx.font = `600 ${Math.round(13 * scale)}px "JetBrains Mono", monospace`;
+  ctx.font = `600 ${Math.round(13 * scale)}px "Geist Mono", monospace`;
   ctx.fillText('PEAK', cx, cy - 6 * scale);
   ctx.fillStyle = palette.ink;
-  ctx.font = `700 ${Math.round(16 * scale)}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${Math.round(16 * scale)}px "Geist Mono", monospace`;
   ctx.fillText(stats.peakHourLabel, cx, cy + 16 * scale);
   ctx.textAlign = 'left';
 }
@@ -280,7 +282,7 @@ export function renderStorySlideCanvas(
   const palette = resolveSlidePalette(editionId, slide.variant);
   const insights =
     opts.insights ?? buildWrappedInsights(opts.stats, opts.integrity, Boolean(opts.hideCosts));
-  const activeQuote = opts.activeLine?.trim() || insights.memeLines[0];
+  const activeQuote = opts.activeLine?.trim() || insights.usageSummaryLine || insights.memeLines[0];
 
   const canvas = document.createElement('canvas');
   canvas.width = spec.width;
@@ -300,6 +302,41 @@ export function renderStorySlideCanvas(
     ? `@${opts.profile.handle.replace(/^@/, '')}`
     : 'ON-DEVICE';
 
+  // Gallery framing for PDF export so slides appear as exact rounded cards, not edge-to-edge full-screen
+  if (opts.framed) {
+    ctx.fillStyle = '#F3F3F1';
+    ctx.fillRect(0, 0, W, H);
+    const margin = isWide ? 36 : 56;
+    const cardW = W - margin * 2;
+    const cardH = H - margin * 2;
+    const radius = isWide ? 24 : 32;
+
+    const traceCard = () => {
+      ctx.beginPath();
+      ctx.moveTo(margin + radius, margin);
+      ctx.arcTo(margin + cardW, margin, margin + cardW, margin + cardH, radius);
+      ctx.arcTo(margin + cardW, margin + cardH, margin, margin + cardH, radius);
+      ctx.arcTo(margin, margin + cardH, margin, margin, radius);
+      ctx.arcTo(margin, margin, margin + cardW, margin, radius);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(17, 17, 17, 0.16)';
+    ctx.shadowBlur = 36;
+    ctx.shadowOffsetY = 14;
+    traceCard();
+    ctx.fillStyle = palette.bg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    traceCard();
+    ctx.clip();
+    ctx.translate(margin, margin);
+    ctx.scale(cardW / W, cardH / H);
+  }
+
   // Background fill & editorial registration border
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, W, H);
@@ -309,7 +346,7 @@ export function renderStorySlideCanvas(
 
   // Unified masthead folio row (identical aesthetic to Single Card)
   ctx.fillStyle = palette.ink;
-  ctx.font = `800 ${isWide ? 22 : 30}px "Bricolage Grotesque", sans-serif`;
+  ctx.font = `800 ${isWide ? 22 : 30}px "Geist", -apple-system, sans-serif`;
   ctx.fillText(insights.editionMasthead, pad, pad + (isWide ? 22 : 32));
 
   const mastW = ctx.measureText(insights.editionMasthead).width;
@@ -318,7 +355,7 @@ export function renderStorySlideCanvas(
   ctx.fillStyle = palette.surfaceTint;
   drawRoundedBar(ctx, pad + mastW + 16, pad + (isWide ? 1 : 4), badgeW, badgeH, 9);
   ctx.fillStyle = palette.accent;
-  ctx.font = `700 ${isWide ? 13 : 18}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${isWide ? 13 : 18}px "Geist Mono", monospace`;
   ctx.fillText(
     `GRADE ${insights.builderGrade}`,
     pad + mastW + (isWide ? 28 : 34),
@@ -327,7 +364,7 @@ export function renderStorySlideCanvas(
 
   ctx.fillStyle = palette.muted;
   ctx.textAlign = 'right';
-  ctx.font = `600 ${isWide ? 15 : 21}px "JetBrains Mono", monospace`;
+  ctx.font = `600 ${isWide ? 15 : 21}px "Geist Mono", monospace`;
   ctx.fillText(`${slide.numberLabel}  ·  ${handle}`, W - pad, pad + (isWide ? 20 : 30));
   ctx.textAlign = 'left';
 
@@ -341,7 +378,7 @@ export function renderStorySlideCanvas(
   ctx.stroke();
 
   ctx.fillStyle = palette.muted;
-  ctx.font = `600 ${isWide ? 14 : 19}px "JetBrains Mono", monospace`;
+  ctx.font = `600 ${isWide ? 14 : 19}px "Geist Mono", monospace`;
   ctx.fillText('npx agentpass@latest', pad, footerY);
   ctx.textAlign = 'right';
   ctx.fillText(
@@ -353,10 +390,10 @@ export function renderStorySlideCanvas(
 
   const drawTitle = (kicker: string, heading: string, topY: number) => {
     ctx.fillStyle = palette.accent;
-    ctx.font = `700 ${isWide ? 15 : 21}px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${isWide ? 15 : 21}px "Geist Mono", monospace`;
     ctx.fillText(kicker.toUpperCase(), pad, topY);
     ctx.fillStyle = palette.ink;
-    ctx.font = `800 ${isWide ? 44 : isTall ? 66 : 56}px "Bricolage Grotesque", sans-serif`;
+    ctx.font = `800 ${isWide ? 44 : isTall ? 66 : 56}px "Geist", -apple-system, sans-serif`;
     ctx.fillText(heading, pad, topY + (isWide ? 52 : 72));
   };
 
@@ -366,7 +403,7 @@ export function renderStorySlideCanvas(
     case 0: {
       // SLIDE 01: SCALE + IDE ICONS + MEME/CUSTOM PULL-QUOTE + MONTHLY VELOCITY
       ctx.fillStyle = palette.accent;
-      ctx.font = `700 ${isWide ? 15 : 21}px "JetBrains Mono", monospace`;
+      ctx.font = `700 ${isWide ? 15 : 21}px "Geist Mono", monospace`;
       ctx.fillText('CHAPTER 01 · TOTAL VOLUME', pad, titleTop);
 
       // IDE icon cluster on top-right
@@ -385,26 +422,26 @@ export function renderStorySlideCanvas(
       });
 
       ctx.fillStyle = palette.ink;
-      ctx.font = `800 ${isWide ? 108 : isTall ? 164 : 144}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `800 ${isWide ? 108 : isTall ? 164 : 144}px "Geist", -apple-system, sans-serif`;
       ctx.fillText(
         formatCompactTokens(opts.stats.totalTokens),
         pad,
         titleTop + (isWide ? 108 : isTall ? 156 : 136)
       );
 
-      // Pull-quote box featuring user's meme/custom line
+      // Usage-derived summary line with left accent bar (matches SocialPosterCard)
       const qY = titleTop + (isWide ? 124 : isTall ? 186 : 160);
-      const qH = isWide ? 60 : isTall ? 112 : 94;
-      ctx.fillStyle = palette.surfaceTint;
-      drawRoundedBar(ctx, pad, qY, innerW, qH, 16);
-      ctx.fillStyle = palette.ink;
-      ctx.font = `500 ${isWide ? 19 : isTall ? 28 : 24}px "Bricolage Grotesque", sans-serif`;
+      const qH = isWide ? 56 : isTall ? 96 : 84;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(pad, qY + 6, 5, qH - 12);
+      ctx.fillStyle = palette.muted;
+      ctx.font = `500 ${isWide ? 19 : isTall ? 27 : 23}px "Geist", -apple-system, sans-serif`;
       drawWrappedText(
         ctx,
-        `“${activeQuote}”`,
-        pad + 24,
-        qY + (isWide ? 36 : isTall ? 44 : 38),
-        innerW - 48,
+        activeQuote,
+        pad + 22,
+        qY + (isWide ? 32 : isTall ? 38 : 34),
+        innerW - 26,
         isWide ? 26 : 34,
         2
       );
@@ -428,7 +465,7 @@ export function renderStorySlideCanvas(
 
         ctx.fillStyle = palette.muted;
         ctx.textAlign = 'center';
-        ctx.font = `600 ${isWide ? 12 : 16}px "JetBrains Mono", monospace`;
+        ctx.font = `600 ${isWide ? 12 : 16}px "Geist Mono", monospace`;
         ctx.fillText(m.label.slice(0, 1), bx + barW / 2, chartY + chartH + (isWide ? 22 : 32));
         ctx.textAlign = 'left';
       });
@@ -443,10 +480,10 @@ export function renderStorySlideCanvas(
       kpis.forEach((k, i) => {
         const kx = pad + i * (innerW / 3);
         ctx.fillStyle = palette.muted;
-        ctx.font = `600 ${isWide ? 13 : 18}px "JetBrains Mono", monospace`;
+        ctx.font = `600 ${isWide ? 13 : 18}px "Geist Mono", monospace`;
         ctx.fillText(k.label, kx, kpiY);
         ctx.fillStyle = palette.ink;
-        ctx.font = `800 ${isWide ? 32 : 46}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `800 ${isWide ? 32 : 46}px "Geist", -apple-system, sans-serif`;
         ctx.fillText(k.value, kx, kpiY + (isWide ? 38 : 54));
       });
       break;
@@ -457,7 +494,7 @@ export function renderStorySlideCanvas(
       drawTitle('Chapter 02 · Your IDEs & Agents', 'Your Agent Stack', titleTop);
 
       ctx.fillStyle = palette.muted;
-      ctx.font = `500 ${isWide ? 19 : 26}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `500 ${isWide ? 19 : 26}px "Geist", -apple-system, sans-serif`;
       drawWrappedText(
         ctx,
         insights.stackSentence,
@@ -486,12 +523,12 @@ export function renderStorySlideCanvas(
         );
 
         ctx.fillStyle = palette.ink;
-        ctx.font = `700 ${isWide ? 22 : 34}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `700 ${isWide ? 22 : 34}px "Geist", -apple-system, sans-serif`;
         ctx.fillText(agent.label, pad + (isWide ? 48 : 66), y);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = idx === 0 ? palette.accent : palette.ink;
-        ctx.font = `700 ${isWide ? 21 : 32}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isWide ? 21 : 32}px "Geist Mono", monospace`;
         ctx.fillText(
           `${formatPercent(agent.sharePct)}  (${formatCompactTokens(agent.totalTokens)})`,
           W - pad,
@@ -521,7 +558,7 @@ export function renderStorySlideCanvas(
       );
 
       ctx.fillStyle = palette.muted;
-      ctx.font = `500 ${isWide ? 20 : 27}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `500 ${isWide ? 20 : 27}px "Geist", -apple-system, sans-serif`;
       ctx.fillText(
         `Longest streak: ${opts.stats.longestStreakDays} consecutive days · ${insights.weekendSharePct}% weekend shipping`,
         pad,
@@ -582,10 +619,10 @@ export function renderStorySlideCanvas(
       items.forEach((it, idx) => {
         const ix = pad + idx * (innerW / 3);
         ctx.fillStyle = palette.muted;
-        ctx.font = `600 ${isWide ? 13 : 18}px "JetBrains Mono", monospace`;
+        ctx.font = `600 ${isWide ? 13 : 18}px "Geist Mono", monospace`;
         ctx.fillText(it.label, ix, statY);
         ctx.fillStyle = palette.ink;
-        ctx.font = `800 ${isWide ? 32 : 46}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `800 ${isWide ? 32 : 46}px "Geist", -apple-system, sans-serif`;
         ctx.fillText(it.value, ix, statY + (isWide ? 40 : 54));
       });
       break;
@@ -600,7 +637,7 @@ export function renderStorySlideCanvas(
       );
 
       ctx.fillStyle = palette.muted;
-      ctx.font = `500 ${isWide ? 20 : 27}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `500 ${isWide ? 20 : 27}px "Geist", -apple-system, sans-serif`;
       drawWrappedText(
         ctx,
         insights.cadenceSentence,
@@ -631,7 +668,7 @@ export function renderStorySlideCanvas(
         if (idx % 6 === 0 || idx === 23) {
           ctx.fillStyle = palette.ink;
           ctx.textAlign = 'center';
-          ctx.font = `600 ${isWide ? 12 : 16}px "JetBrains Mono", monospace`;
+          ctx.font = `600 ${isWide ? 12 : 16}px "Geist Mono", monospace`;
           ctx.fillText(
             `${String(h.hour).padStart(2, '0')}h`,
             bx + barW / 2,
@@ -657,12 +694,12 @@ export function renderStorySlideCanvas(
         const y = startY + idx * rowStep;
         const label = cleanModelDisplayName(m.model);
         ctx.fillStyle = palette.ink;
-        ctx.font = `700 ${isWide ? 22 : 34}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `700 ${isWide ? 22 : 34}px "Geist", -apple-system, sans-serif`;
         ctx.fillText(`0${idx + 1}  ${label}`, pad, y);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = idx === 0 ? palette.accent : palette.ink;
-        ctx.font = `700 ${isWide ? 22 : 32}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isWide ? 22 : 32}px "Geist Mono", monospace`;
         ctx.fillText(formatCompactTokens(m.totalTokens), W - pad, y);
         ctx.textAlign = 'left';
 
@@ -691,12 +728,12 @@ export function renderStorySlideCanvas(
       tools.forEach((tool, idx) => {
         const y = startY + idx * rowStep;
         ctx.fillStyle = palette.ink;
-        ctx.font = `700 ${isWide ? 21 : 32}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isWide ? 21 : 32}px "Geist Mono", monospace`;
         ctx.fillText(tool.name, pad, y);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = palette.accent;
-        ctx.font = `700 ${isWide ? 21 : 30}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isWide ? 21 : 30}px "Geist Mono", monospace`;
         ctx.fillText(`${formatExactNumber(tool.count)} calls`, W - pad, y);
         ctx.textAlign = 'left';
 
@@ -718,17 +755,17 @@ export function renderStorySlideCanvas(
 
       const boxY = isWide ? 482 : isTall ? 1340 : 960;
       ctx.fillStyle = palette.muted;
-      ctx.font = `600 ${isWide ? 13 : 18}px "JetBrains Mono", monospace`;
+      ctx.font = `600 ${isWide ? 13 : 18}px "Geist Mono", monospace`;
       ctx.fillText('PROMPT CACHE EFFICIENCY', pad, boxY);
       ctx.fillStyle = palette.ink;
-      ctx.font = `800 ${isWide ? 34 : 52}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `800 ${isWide ? 34 : 52}px "Geist", -apple-system, sans-serif`;
       ctx.fillText(
         `${formatPercent(opts.integrity.cleanCacheHitRatePct)} cache hit rate`,
         pad,
         boxY + (isWide ? 38 : 58)
       );
       ctx.fillStyle = palette.muted;
-      ctx.font = `500 ${isWide ? 17 : 24}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `500 ${isWide ? 17 : 24}px "Geist", -apple-system, sans-serif`;
       ctx.fillText(insights.efficiencySentence, pad, boxY + (isWide ? 66 : 98));
       break;
     }
@@ -737,11 +774,11 @@ export function renderStorySlideCanvas(
       // SLIDE 07: BUILDER GRADE, ARCHETYPE, IDE ICONS & RADIAL SCULPTURE
       if (isWide) {
         ctx.fillStyle = palette.accent;
-        ctx.font = '700 16px "JetBrains Mono", monospace';
+        ctx.font = '700 16px "Geist Mono", monospace';
         ctx.fillText(`CHAPTER 07 · ${insights.gradeSummary.toUpperCase()}`, pad, 140);
 
         ctx.fillStyle = palette.ink;
-        ctx.font = '800 50px "Bricolage Grotesque", sans-serif';
+        ctx.font = '800 50px "Geist", -apple-system, sans-serif';
         const afterTitle = drawWrappedText(
           ctx,
           opts.integrity.archetype.title,
@@ -753,7 +790,7 @@ export function renderStorySlideCanvas(
         );
 
         ctx.fillStyle = palette.ink;
-        ctx.font = '500 22px "Bricolage Grotesque", sans-serif';
+        ctx.font = '500 22px "Geist", -apple-system, sans-serif';
         drawWrappedText(ctx, `“${activeQuote}”`, pad, afterTitle + 18, 600, 30, 3);
 
         // IDE icon strip
@@ -772,11 +809,11 @@ export function renderStorySlideCanvas(
         drawRadialSignature(ctx, opts.stats, W - 245, H / 2 + 12, 1.05, palette);
       } else {
         ctx.fillStyle = palette.accent;
-        ctx.font = '700 22px "JetBrains Mono", monospace';
+        ctx.font = '700 22px "Geist Mono", monospace';
         ctx.fillText(`CHAPTER 07 · ${insights.gradeSummary.toUpperCase()}`, pad, titleTop);
 
         ctx.fillStyle = palette.ink;
-        ctx.font = `800 ${isTall ? 72 : 62}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `800 ${isTall ? 72 : 62}px "Geist", -apple-system, sans-serif`;
         const afterTitle = drawWrappedText(
           ctx,
           opts.integrity.archetype.title,
@@ -792,7 +829,7 @@ export function renderStorySlideCanvas(
         ctx.fillStyle = palette.surfaceTint;
         drawRoundedBar(ctx, pad, qBoxY, innerW, isTall ? 114 : 94, 16);
         ctx.fillStyle = palette.ink;
-        ctx.font = `500 ${isTall ? 28 : 24}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `500 ${isTall ? 28 : 24}px "Geist", -apple-system, sans-serif`;
         drawWrappedText(
           ctx,
           `“${activeQuote}”`,
@@ -867,12 +904,12 @@ export function renderStorySlideCanvas(
       summaryRows.forEach((row, idx) => {
         const y = rowStartY + idx * step;
         ctx.fillStyle = palette.muted;
-        ctx.font = `500 ${isWide ? 18 : 26}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `500 ${isWide ? 18 : 26}px "Geist", -apple-system, sans-serif`;
         ctx.fillText(row.label, pad, y);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = idx === 0 ? palette.accent : palette.ink;
-        ctx.font = `700 ${isWide ? 20 : 28}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isWide ? 20 : 28}px "Geist Mono", monospace`;
         ctx.fillText(row.value, W - pad, y);
         ctx.textAlign = 'left';
 
@@ -889,14 +926,18 @@ export function renderStorySlideCanvas(
         ctx.fillStyle = palette.isDark ? palette.accent : '#171614';
         drawRoundedBar(ctx, pad, ctaY, innerW, isTall ? 156 : 114, 20);
         ctx.fillStyle = palette.isDark ? '#171614' : '#F5B82E';
-        ctx.font = `600 ${isTall ? 19 : 16}px "JetBrains Mono", monospace`;
+        ctx.font = `600 ${isTall ? 19 : 16}px "Geist Mono", monospace`;
         ctx.fillText('GENERATE YOUR OWN 2026 WRAPPED LOCALLY', pad + 32, ctaY + (isTall ? 54 : 42));
         ctx.fillStyle = palette.isDark ? '#171614' : '#FFFFFF';
-        ctx.font = `700 ${isTall ? 36 : 28}px "JetBrains Mono", monospace`;
+        ctx.font = `700 ${isTall ? 36 : 28}px "Geist Mono", monospace`;
         ctx.fillText('npx agentpass@latest', pad + 32, ctaY + (isTall ? 110 : 84));
       }
       break;
     }
+  }
+
+  if (opts.framed) {
+    ctx.restore();
   }
 
   return canvas;
@@ -924,8 +965,8 @@ export function exportStoryDeckPdf(opts: StoryDeckRenderOptions): {
 } {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
   const pages = STORY_DECK_SLIDES.map((slide) => {
-    const canvas = renderStorySlideCanvas(slide.index, opts);
-    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    const canvas = renderStorySlideCanvas(slide.index, { ...opts, framed: true });
+    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
     return {
       jpegBytes: dataUrlToUint8Array(jpegDataUrl),
       widthPx: spec.width,

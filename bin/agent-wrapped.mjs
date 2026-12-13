@@ -167,6 +167,8 @@ function parseClaudeCodeJsonlLines(lines, opts) {
     const tsRaw = typeof obj.timestamp === "string" ? Date.parse(obj.timestamp) : NaN;
     const timestampMs = Number.isFinite(tsRaw) ? tsRaw : opts.fallbackTimestampMs;
     const msgId = typeof message.id === "string" && message.id.trim() ? message.id.trim() : `claude:${timestampMs}`;
+    const reqId = typeof obj.requestId === "string" && obj.requestId.trim() ? obj.requestId.trim() : typeof obj.request_id === "string" && obj.request_id.trim() ? obj.request_id.trim() : "";
+    const dedupKey = reqId ? `${msgId}:${reqId}` : msgId;
     const toolsInLine = [];
     if (Array.isArray(message.content)) {
       for (const block of message.content) {
@@ -178,9 +180,26 @@ function parseClaudeCodeJsonlLines(lines, opts) {
         }
       }
     }
-    const existing = seen.get(msgId);
+    const existing = seen.get(dedupKey);
     if (existing) {
       for (const t of toolsInLine) existing.tools.push(t);
+      if (usage) {
+        const freshInput = toSafeInt(usage.input_tokens);
+        const output = toSafeInt(usage.output_tokens);
+        const cacheRead = toSafeInt(usage.cache_read_input_tokens);
+        const cacheCreationObj = usage.cache_creation && typeof usage.cache_creation === "object" ? usage.cache_creation : void 0;
+        const ephemeralSum = toSafeInt(cacheCreationObj?.ephemeral_5m_input_tokens) + toSafeInt(cacheCreationObj?.ephemeral_1h_input_tokens);
+        const cacheCreate = Math.max(toSafeInt(usage.cache_creation_input_tokens), ephemeralSum);
+        const reasoning = toSafeInt(usage.reasoning_tokens ?? usage.thinking_tokens);
+        existing.event = {
+          ...existing.event,
+          freshInputTokens: Math.max(existing.event.freshInputTokens, freshInput),
+          outputTokens: Math.max(existing.event.outputTokens, output),
+          cacheReadTokens: Math.max(existing.event.cacheReadTokens, cacheRead),
+          cacheCreateTokens: Math.max(existing.event.cacheCreateTokens, cacheCreate),
+          reasoningTokens: Math.max(existing.event.reasoningTokens, reasoning)
+        };
+      }
       continue;
     }
     if (usage) {
@@ -192,7 +211,7 @@ function parseClaudeCodeJsonlLines(lines, opts) {
       const cacheCreate = Math.max(toSafeInt(usage.cache_creation_input_tokens), ephemeralSum);
       const reasoning = toSafeInt(usage.reasoning_tokens ?? usage.thinking_tokens);
       if (freshInput + output + cacheRead + cacheCreate > 0) {
-        seen.set(msgId, {
+        seen.set(dedupKey, {
           event: {
             agent: "claude-code",
             sessionId: opts.sessionId,
@@ -946,7 +965,8 @@ function createGenericJsonlAdapter(config) {
             reasoningTokens: reasoning,
             toolsUsed: [],
             isSubagent: false,
-            quality: config.id === "windsurf" ? "estimated" : "exact"
+            tokenQuality: config.id === "windsurf" ? "estimated" : "exact",
+            timestampQuality: Number.isFinite(ts) ? "exact" : "file"
           };
         }
       }
@@ -1062,7 +1082,8 @@ function toSessionRecord(ev, idx) {
     agent: ev.agent,
     model: ev.model,
     timestamp: new Date(ev.timestampMs).toISOString(),
-    inputTokens: ev.freshInputTokens + ev.cacheReadTokens,
+    // Total input tokens = fresh input + cache read + cache creation (matches Anthropic / ccusage accounting)
+    inputTokens: ev.freshInputTokens + ev.cacheReadTokens + ev.cacheCreateTokens,
     outputTokens: ev.outputTokens,
     cacheCreationTokens: ev.cacheCreateTokens,
     cachedTokens: ev.cacheReadTokens,
@@ -1096,13 +1117,13 @@ function formatCompact(n) {
 }
 function renderFallbackLocalPage(opts) {
   const totalTokens = opts.records.reduce(
-    (sum, r) => sum + r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens,
+    (sum, r) => sum + r.inputTokens + r.outputTokens,
     0
   );
   const byAgent = /* @__PURE__ */ new Map();
   const activeDays = /* @__PURE__ */ new Set();
   for (const r of opts.records) {
-    const t = r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens;
+    const t = r.inputTokens + r.outputTokens;
     byAgent.set(r.agent, (byAgent.get(r.agent) ?? 0) + t);
     activeDays.add(r.timestamp.slice(0, 10));
   }
@@ -1136,7 +1157,7 @@ function renderFallbackLocalPage(opts) {
   <main class="wrap">
     <div class="kicker">AgentWrapped ${opts.year} \xB7 127.0.0.1 Loopback Only \xB7 Zero Cloud Upload</div>
     <h1>${escapeHtml(formatCompact(totalTokens))} tokens</h1>
-    <p>Sanitized local telemetry saved to <code>${escapeHtml(opts.savedPath)}</code>. Drop this JSON file into AgentPass 2026 (<strong>Add Data</strong>) to unlock your full 8-slide Wrapped and Developer Passport.</p>
+    <p>Sanitized local telemetry saved to <code>${escapeHtml(opts.savedPath)}</code>. Drop this JSON file into AgentWrapped 2026 (<strong>Upload JSON</strong>) to unlock your full 8-slide Wrapped and shareable posters.</p>
     <div class="grid">
       <div class="stat"><span>Turns Scanned</span><strong>${opts.records.length.toLocaleString("en-US")}</strong></div>
       <div class="stat"><span>Active Days</span><strong>${activeDays.size}</strong></div>
@@ -1243,7 +1264,7 @@ Saved sanitized summary (${records.length} turns) -> ${flags.outFile}`);
   console.log(`
 Saved sanitized ${flags.year} dataset (${records.length} turns) -> ${savedPath}`);
   if (flags.htmlOut || !flags.openBrowser) {
-    console.log("Drop this file into AgentPass 2026 (Add Data) to open your interactive Wrapped.\n");
+    console.log("Drop this file into AgentWrapped 2026 (Upload JSON) to open your interactive Wrapped.\n");
     return;
   }
   const hasBuiltWebApp = fs3.existsSync(path3.join(DIST_DIR, "index.html"));

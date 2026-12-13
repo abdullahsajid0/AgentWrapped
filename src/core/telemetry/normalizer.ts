@@ -107,6 +107,13 @@ export function parseClaudeCodeJsonlLines(
       typeof message.id === 'string' && message.id.trim()
         ? message.id.trim()
         : `claude:${timestampMs}`;
+    const reqId =
+      typeof obj.requestId === 'string' && obj.requestId.trim()
+        ? obj.requestId.trim()
+        : typeof obj.request_id === 'string' && obj.request_id.trim()
+        ? obj.request_id.trim()
+        : '';
+    const dedupKey = reqId ? `${msgId}:${reqId}` : msgId;
 
     const toolsInLine: string[] = [];
     if (Array.isArray(message.content)) {
@@ -120,9 +127,32 @@ export function parseClaudeCodeJsonlLines(
       }
     }
 
-    const existing = seen.get(msgId);
+    const existing = seen.get(dedupKey);
     if (existing) {
       for (const t of toolsInLine) existing.tools.push(t);
+      if (usage) {
+        const freshInput = toSafeInt(usage.input_tokens);
+        const output = toSafeInt(usage.output_tokens);
+        const cacheRead = toSafeInt(usage.cache_read_input_tokens);
+        const cacheCreationObj =
+          usage.cache_creation && typeof usage.cache_creation === 'object'
+            ? (usage.cache_creation as Record<string, unknown>)
+            : undefined;
+        const ephemeralSum =
+          toSafeInt(cacheCreationObj?.ephemeral_5m_input_tokens) +
+          toSafeInt(cacheCreationObj?.ephemeral_1h_input_tokens);
+        const cacheCreate = Math.max(toSafeInt(usage.cache_creation_input_tokens), ephemeralSum);
+        const reasoning = toSafeInt(usage.reasoning_tokens ?? usage.thinking_tokens);
+
+        existing.event = {
+          ...existing.event,
+          freshInputTokens: Math.max(existing.event.freshInputTokens, freshInput),
+          outputTokens: Math.max(existing.event.outputTokens, output),
+          cacheReadTokens: Math.max(existing.event.cacheReadTokens, cacheRead),
+          cacheCreateTokens: Math.max(existing.event.cacheCreateTokens, cacheCreate),
+          reasoningTokens: Math.max(existing.event.reasoningTokens, reasoning),
+        };
+      }
       continue;
     }
 
@@ -141,7 +171,7 @@ export function parseClaudeCodeJsonlLines(
       const reasoning = toSafeInt(usage.reasoning_tokens ?? usage.thinking_tokens);
 
       if (freshInput + output + cacheRead + cacheCreate > 0) {
-        seen.set(msgId, {
+        seen.set(dedupKey, {
           event: {
             agent: 'claude-code',
             sessionId: opts.sessionId,

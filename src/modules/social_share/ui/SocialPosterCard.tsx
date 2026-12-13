@@ -18,12 +18,12 @@ interface SocialPosterCardProps {
   cacheHitRatePct: number;
   archetypeTitle: string;
   insights: WrappedInsights;
-  /** Active meme/quip line or user's custom line */
-  activeLine: string;
+  /** Usage-derived summary line */
+  activeLine?: string;
 }
 
 /**
- * Live editorial print preview matching the exact exported PNG for
+ * Live minimal editorial print preview matching the exported PNG for
  * TikTok/Reels (9:16), LinkedIn (4:5), and X (16:9).
  */
 export function SocialPosterCard({
@@ -41,25 +41,32 @@ export function SocialPosterCard({
   const displayName = profile.fullName.trim() || 'Your 2026 Wrapped';
   const handle = profile.handle.trim() ? `@${profile.handle.replace(/^@/, '')}` : '';
   const usedAgents = stats.agents.slice(0, 4);
-  const displayQuote = activeLine.trim() || insights.memeLines[0];
+  const summaryLine = activeLine?.trim() || insights.usageSummaryLine;
 
   if (format === 'x') {
     return (
       <div
-        className="relative mx-auto w-full max-w-[580px] overflow-hidden rounded-2xl p-6 shadow-sm sm:p-7"
+        className="aw-poster-shadow relative mx-auto w-full max-w-[580px] overflow-hidden rounded-2xl p-6 transition-colors duration-200 sm:p-7"
         style={{
           backgroundColor: theme.bg,
           color: theme.ink,
           border: `1px solid ${theme.border}`,
         }}
       >
-        <div className="flex items-center justify-between gap-3">
+        {/* Inner registration frame matching exported PNG */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2.5 rounded-xl"
+          style={{ border: `1px solid ${theme.border}`, opacity: 0.65 }}
+        />
+
+        <div className="relative z-10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="font-poster text-sm font-extrabold tracking-tight">
+            <span className="font-poster text-[13px] font-bold tracking-[-0.02em]">
               {insights.editionMasthead}
             </span>
             <span
-              className="rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide"
+              className="rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide"
               style={{
                 backgroundColor: theme.surfaceTint,
                 color: theme.accent,
@@ -74,11 +81,11 @@ export function SocialPosterCard({
           </span>
         </div>
 
-        <div className="mt-4 grid grid-cols-12 items-center gap-4">
+        <div className="relative z-10 mt-4 grid grid-cols-12 items-center gap-4">
           <div className="col-span-7">
             <div className="flex items-center gap-2">
               <p
-                className="font-poster text-sm font-bold leading-snug"
+                className="font-poster text-xs font-semibold uppercase tracking-[0.06em]"
                 style={{ color: theme.accent }}
               >
                 {archetypeTitle}
@@ -97,15 +104,18 @@ export function SocialPosterCard({
               </div>
             </div>
 
-            <p className="mt-1 font-poster text-5xl font-extrabold leading-[0.95] tracking-[-0.04em] tabular-nums sm:text-[3.4rem]">
+            <p className="mt-1 font-poster text-5xl font-bold leading-[0.94] tracking-[-0.05em] tabular-nums sm:text-[3.5rem]">
               {formatCompactTokens(stats.totalTokens)}
             </p>
 
             <p
-              className="mt-2 font-poster text-[12px] font-medium leading-snug"
-              style={{ color: theme.ink }}
+              className="mt-2.5 pl-2.5 font-poster text-[12px] font-normal leading-snug"
+              style={{
+                color: theme.mutedInk,
+                borderLeft: `2px solid ${theme.accent}`,
+              }}
             >
-              “{displayQuote}”
+              {summaryLine}
             </p>
 
             <dl
@@ -116,13 +126,13 @@ export function SocialPosterCard({
                 <dt className="font-mono text-[9px]" style={{ color: theme.mutedInk }}>
                   DAYS
                 </dt>
-                <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums">{activeDays}</dd>
+                <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">{activeDays}</dd>
               </div>
               <div>
                 <dt className="font-mono text-[9px]" style={{ color: theme.mutedInk }}>
                   STREAK
                 </dt>
-                <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums">
+                <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
                   {stats.longestStreakDays}d
                 </dd>
               </div>
@@ -130,7 +140,7 @@ export function SocialPosterCard({
                 <dt className="font-mono text-[9px]" style={{ color: theme.mutedInk }}>
                   CACHE
                 </dt>
-                <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums">
+                <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
                   {formatPercent(cacheHitRatePct)}
                 </dd>
               </div>
@@ -138,7 +148,7 @@ export function SocialPosterCard({
                 <dt className="font-mono text-[9px]" style={{ color: theme.mutedInk }}>
                   EST. LOC
                 </dt>
-                <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums">
+                <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
                   {formatCompactTokens(insights.estimatedLinesOfCode)}
                 </dd>
               </div>
@@ -146,18 +156,23 @@ export function SocialPosterCard({
           </div>
 
           <div className="relative col-span-5 aspect-square">
-            <TokenSignatureSculpture stats={stats} theme={theme.sculpture} />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-4 rounded-full opacity-20 blur-2xl"
+              style={{ backgroundColor: theme.accent }}
+            />
+            <TokenSignatureSculpture stats={stats} theme={theme.sculpture} className="relative h-full w-full" />
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className="font-mono text-[9px] tracking-widest" style={{ color: theme.mutedInk }}>
                 PEAK
               </span>
-              <span className="font-mono text-[11px] font-bold">{stats.peakHourLabel}</span>
+              <span className="font-mono text-[11px] font-semibold">{stats.peakHourLabel}</span>
             </div>
           </div>
         </div>
 
         <div
-          className="mt-4 flex items-center justify-between pt-2.5 font-mono text-[10px]"
+          className="relative z-10 mt-4 flex items-center justify-between pt-2.5 font-mono text-[10px]"
           style={{
             color: theme.mutedInk,
             borderTop: `1px solid ${theme.border}`,
@@ -174,8 +189,8 @@ export function SocialPosterCard({
 
   return (
     <div
-      className={`relative mx-auto flex flex-col justify-between overflow-hidden rounded-2xl shadow-sm transition-colors duration-200 ${
-        isTikTok ? 'w-full max-w-[340px] p-5' : 'w-full max-w-[430px] p-6'
+      className={`aw-poster-shadow relative mx-auto flex flex-col justify-between overflow-hidden rounded-2xl transition-colors duration-200 ${
+        isTikTok ? 'w-full max-w-[330px] p-5' : 'w-full max-w-[420px] p-6'
       }`}
       style={{
         backgroundColor: theme.bg,
@@ -184,15 +199,22 @@ export function SocialPosterCard({
         aspectRatio: isTikTok ? '9 / 16' : '4 / 5',
       }}
     >
-      {/* Top editorial masthead + Grade + IDE icon strip */}
-      <div>
+      {/* Inner registration frame matching exported PNG */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-2.5 rounded-xl"
+        style={{ border: `1px solid ${theme.border}`, opacity: 0.65 }}
+      />
+
+      {/* Top masthead + Grade + IDE icon strip */}
+      <div className="relative z-10">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-poster text-[13px] font-extrabold tracking-tight">
+            <span className="font-poster text-[12px] font-bold tracking-[-0.02em]">
               {insights.editionMasthead}
             </span>
             <span
-              className="rounded-md px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wide"
+              className="rounded-md px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wide"
               style={{
                 backgroundColor: theme.surfaceTint,
                 color: theme.accent,
@@ -207,9 +229,9 @@ export function SocialPosterCard({
           </span>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2">
+        <div className="mt-3 flex items-center justify-between gap-2">
           <p
-            className="font-poster text-sm font-bold leading-snug sm:text-[15px]"
+            className="font-poster text-xs font-semibold uppercase tracking-[0.06em]"
             style={{ color: theme.accent }}
           >
             {archetypeTitle}
@@ -232,40 +254,45 @@ export function SocialPosterCard({
           </div>
         </div>
 
-        <p className="mt-1 font-poster text-[3.1rem] font-extrabold leading-[0.94] tracking-[-0.04em] tabular-nums sm:text-[3.5rem]">
+        <p className="mt-1 font-poster text-[3.1rem] font-bold leading-[0.94] tracking-[-0.05em] tabular-nums sm:text-[3.5rem]">
           {formatCompactTokens(stats.totalTokens)}
         </p>
 
-        {/* Personalized witty / custom poster line */}
+        {/* Usage-derived telemetry summary */}
         <p
-          className="mt-2 rounded-lg px-2.5 py-1.5 font-poster text-[11px] font-medium leading-snug"
+          className="mt-2.5 pl-2.5 font-poster text-[11px] font-normal leading-snug"
           style={{
-            backgroundColor: theme.surfaceTint,
-            color: theme.ink,
+            color: theme.mutedInk,
+            borderLeft: `2px solid ${theme.accent}`,
           }}
         >
-          “{displayQuote}”
+          {summaryLine}
         </p>
       </div>
 
       {/* Center generative risograph sculpture */}
       <div
-        className={`relative mx-auto aspect-square ${
-          isTikTok ? 'my-1 w-[190px]' : 'my-0.5 w-[158px]'
+        className={`relative z-10 mx-auto aspect-square ${
+          isTikTok ? 'my-1 w-[192px]' : 'my-0.5 w-[160px]'
         }`}
       >
-        <TokenSignatureSculpture stats={stats} theme={theme.sculpture} />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-4 rounded-full opacity-20 blur-2xl"
+          style={{ backgroundColor: theme.accent }}
+        />
+        <TokenSignatureSculpture stats={stats} theme={theme.sculpture} className="relative h-full w-full" />
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="font-mono text-[8px] tracking-widest" style={{ color: theme.mutedInk }}>
             PEAK
           </span>
-          <span className="mt-0.5 font-mono text-[10px] font-bold">{stats.peakHourLabel}</span>
+          <span className="mt-0.5 font-mono text-[10px] font-semibold">{stats.peakHourLabel}</span>
         </div>
       </div>
 
-      {/* Bottom agent stack with icons + 4-column key metrics */}
-      <div>
-        <div className="space-y-1">
+      {/* Bottom agent stack with official icons + 4-column key metrics */}
+      <div className="relative z-10">
+        <div className="space-y-1.5">
           {stats.agents.slice(0, 3).map((agent) => (
             <div key={agent.agent} className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-2 font-poster font-medium">
@@ -292,13 +319,13 @@ export function SocialPosterCard({
             <dt className="font-mono text-[8px]" style={{ color: theme.mutedInk }}>
               DAYS
             </dt>
-            <dd className="mt-0.5 font-mono text-[11px] font-bold tabular-nums">{activeDays}</dd>
+            <dd className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums">{activeDays}</dd>
           </div>
           <div>
             <dt className="font-mono text-[8px]" style={{ color: theme.mutedInk }}>
               STREAK
             </dt>
-            <dd className="mt-0.5 font-mono text-[11px] font-bold tabular-nums">
+            <dd className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums">
               {stats.longestStreakDays}d
             </dd>
           </div>
@@ -306,7 +333,7 @@ export function SocialPosterCard({
             <dt className="font-mono text-[8px]" style={{ color: theme.mutedInk }}>
               CACHE
             </dt>
-            <dd className="mt-0.5 font-mono text-[11px] font-bold tabular-nums">
+            <dd className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums">
               {formatPercent(cacheHitRatePct)}
             </dd>
           </div>
@@ -314,7 +341,7 @@ export function SocialPosterCard({
             <dt className="font-mono text-[8px]" style={{ color: theme.mutedInk }}>
               EST. LOC
             </dt>
-            <dd className="mt-0.5 font-mono text-[11px] font-bold tabular-nums">
+            <dd className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums">
               {formatCompactTokens(insights.estimatedLinesOfCode)}
             </dd>
           </div>

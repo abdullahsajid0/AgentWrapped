@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import { PROJECT_META } from '../../../core/config/projectMeta';
 import { SCANNABLE_AGENTS } from '../../log_ingestion/logic/collectorScript';
@@ -18,6 +18,49 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
     SCANNABLE_AGENTS.map((a) => a.id)
   );
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+
+    const handleClose = () => {
+      dialog.returnValue = '';
+      onClose();
+    };
+    dialog.addEventListener('close', handleClose);
+
+    // Progressive-enhancement light-dismiss fallback where <dialog closedby> is unsupported (e.g. Safari)
+    let cleanupBackdrop: (() => void) | undefined;
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      const onPointerDown = (e: PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onPointerUp = (e: PointerEvent) => {
+        if (pressedOutside && isOutside(e)) dialog.close();
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', onPointerDown);
+      dialog.addEventListener('pointerup', onPointerUp);
+      cleanupBackdrop = () => {
+        dialog.removeEventListener('pointerdown', onPointerDown);
+        dialog.removeEventListener('pointerup', onPointerUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      cleanupBackdrop?.();
+    };
+  }, [onClose]);
 
   const toggleAgent = (id: AgentId) => {
     setSelectedAgents((prev) => {
@@ -52,31 +95,28 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171614]/55 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="cli-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[#E2DDD4] bg-[#FAF8F4] p-0 text-[#171614] shadow-xl"
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-[#E2DDD4] bg-[#FAF8F4] p-6 text-[#171614] shadow-xl sm:p-8">
+      <div className="p-6 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-[#6B665E]">
               One-Line Terminal Scan · macOS, Linux &amp; Windows
             </p>
-            <h2
+            <h1
               id="cli-modal-title"
               className="mt-1 font-display text-2xl font-bold tracking-tight text-[#171614] sm:text-3xl"
             >
               Scan your local coding agents
-            </h2>
+            </h1>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             aria-label="Close terminal instructions"
             className="rounded-lg p-2 text-[#6B665E] transition-colors hover:bg-[#EAE5DC] hover:text-[#171614]"
           >
@@ -145,6 +185,7 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           </code>
           <button
             type="button"
+            autoFocus
             onClick={() => void handleCopy()}
             className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#F5B82E] px-4 py-1.5 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#E5A71D] whitespace-nowrap"
           >
@@ -227,7 +268,7 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           <button
             type="button"
             onClick={() => {
-              onClose();
+              dialogRef.current?.close();
               onGoToImport();
             }}
             className="rounded-xl border border-[#DCD7CE] bg-white px-4 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
@@ -236,6 +277,6 @@ export function CliCommandModal({ onClose, onGoToImport }: CliCommandModalProps)
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

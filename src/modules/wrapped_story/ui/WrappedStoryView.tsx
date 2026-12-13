@@ -164,7 +164,7 @@ function build365DayCells(
   for (const r of records) {
     if (filterAgent !== 'all' && r.agent !== filterAgent) continue;
     const key = r.timestamp.slice(0, 10);
-    const total = r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens;
+    const total = r.inputTokens + r.outputTokens + r.reasoningTokens;
     byDate.set(key, (byDate.get(key) ?? 0) + total);
   }
 
@@ -212,11 +212,12 @@ export function WrappedStoryView({
   initialCompareSlug = null,
 }: WrappedStoryViewProps) {
   const [slideIndex, setSlideIndex] = useState(0);
+  const [navDirection, setNavDirection] = useState<'next' | 'prev'>('next');
   const [isPlaying, setIsPlaying] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [heatmapAgent, setHeatmapAgent] = useState<AgentId | 'all'>('all');
-  const [redactProjects, setRedactProjects] = useState(true);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   const [published, setPublished] = useState<PublishedResult | null>(null);
   const [publishBusy, setPublishBusy] = useState(false);
@@ -308,16 +309,19 @@ export function WrappedStoryView({
   );
 
   const goNext = useCallback(() => {
+    setNavDirection('next');
     setSlideIndex((prev) => Math.min(SLIDE_THEMES.length - 1, prev + 1));
   }, []);
 
   const goPrev = useCallback(() => {
+    setNavDirection('prev');
     setSlideIndex((prev) => Math.max(0, prev - 1));
   }, []);
 
   useEffect(() => {
     if (!isPlaying || isHovered || prefersReducedMotion || compareMode) return;
     const timer = window.setInterval(() => {
+      setNavDirection('next');
       setSlideIndex((prev) => {
         if (prev >= SLIDE_THEMES.length - 1) {
           setIsPlaying(false);
@@ -384,7 +388,7 @@ export function WrappedStoryView({
     try {
       const res = await fetch(`/api/wraps/${published.slug}`, {
         method: 'DELETE',
-        headers: { 'X-Delete-Token': published.deleteToken },
+        headers: { Authorization: `Bearer ${published.deleteToken}` },
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -446,25 +450,57 @@ export function WrappedStoryView({
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-10">
-      {/* Minimal 8-segment chapter rail */}
-      <div className="mb-5 flex items-center gap-2" role="tablist" aria-label="Wrapped slides">
-        {SLIDE_THEMES.map((s, idx) => (
-          <button
-            key={s.id}
-            type="button"
-            role="tab"
-            aria-selected={idx === slideIndex}
-            aria-label={s.label}
-            onClick={() => {
-              setSlideIndex(idx);
-              setIsPlaying(false);
-            }}
-            className="h-1.5 flex-1 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1841C4]"
-            style={{
-              backgroundColor: idx <= slideIndex ? theme.rail : '#DFDAD0',
-            }}
-          />
-        ))}
+      {/* 8-segment chapter rail with clickable chapter labels */}
+      <div className="mb-5" role="tablist" aria-label="Wrapped slides">
+        <div className="grid grid-cols-8 gap-2">
+          {SLIDE_THEMES.map((s, idx) => {
+            const isPast = idx < slideIndex;
+            const isCurrent = idx === slideIndex;
+            const isAutoAnimating = isCurrent && isPlaying && !isHovered && !prefersReducedMotion;
+            const shortLabel = s.label.replace(/^\d+\s*·\s*/, '');
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={isCurrent}
+                aria-label={s.label}
+                onClick={() => {
+                  setNavDirection(idx >= slideIndex ? 'next' : 'prev');
+                  setSlideIndex(idx);
+                  setIsPlaying(false);
+                }}
+                className="group flex flex-col items-stretch text-left"
+              >
+                <span
+                  className="relative h-1.5 w-full overflow-hidden rounded-full transition-colors"
+                  style={{
+                    backgroundColor: isPast ? theme.rail : '#DFDAD0',
+                  }}
+                >
+                  {isCurrent && (
+                    <span
+                      key={`fill-${slideIndex}-${isAutoAnimating ? 'play' : 'idle'}`}
+                      className={`block h-full w-full rounded-full ${
+                        isAutoAnimating ? 'aw-progress-fill' : ''
+                      }`}
+                      style={{ backgroundColor: theme.rail }}
+                    />
+                  )}
+                </span>
+                <span
+                  className={`mt-1.5 hidden truncate font-mono text-[10px] transition-colors sm:block ${
+                    isCurrent
+                      ? 'font-bold text-[#171614]'
+                      : 'text-[#6B665E] group-hover:text-[#171614]'
+                  }`}
+                >
+                  {shortLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Main Editorial Print Poster Stage */}
@@ -522,7 +558,12 @@ export function WrappedStoryView({
         </div>
 
         {/* SLIDE BODY */}
-        <div className="relative z-10 my-7 flex-1">
+        <div
+          key={slideIndex}
+          className={`relative z-10 my-7 flex-1 ${
+            navDirection === 'next' ? 'aw-slide-next' : 'aw-slide-prev'
+          }`}
+        >
           {/* SLIDE 1: Scale & Velocity */}
           {slideIndex === 0 && (
             <div>
@@ -991,15 +1032,12 @@ export function WrappedStoryView({
                   </p>
 
                   <div className="mt-5 space-y-2.5 text-xs">
-                    <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-[#57534E]">Mask workspace names (Project A)</span>
-                      <input
-                        type="checkbox"
-                        checked={redactProjects}
-                        onChange={(e) => setRedactProjects(e.target.checked)}
-                        className="h-4 w-4 accent-[#1841C4]"
-                      />
-                    </label>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[#57534E]">Workspace paths &amp; prompts</span>
+                      <span className="font-mono text-[11px] font-semibold text-[#126E4D]">
+                        Never included
+                      </span>
+                    </div>
                     <label className="flex cursor-pointer items-center justify-between">
                       <span className="text-[#57534E]">Hide API-equivalent spend</span>
                       <input
@@ -1034,19 +1072,27 @@ export function WrappedStoryView({
                   <div className="mt-5 space-y-2.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        exportStoryDeckPdf({
+                      onClick={() => {
+                        const res = exportStoryDeckPdf({
                           format: 'linkedin',
                           profile,
                           stats,
                           integrity,
                           hideCosts,
-                        })
-                      }
+                        });
+                        setPdfNotice(`Saved ${res.pageCount}-page Story PDF (LinkedIn 4:5)`);
+                        window.setTimeout(() => setPdfNotice(null), 3200);
+                      }}
                       className="min-h-[44px] w-full rounded-xl bg-[#1841C4] px-4 py-3 text-xs font-semibold text-white transition-colors hover:bg-[#13349F]"
                     >
                       Download Full 8-Slide Story PDF (Carousel)
                     </button>
+
+                    {pdfNotice && (
+                      <p className="font-mono text-[11px] font-medium text-[#126E4D]" role="status">
+                        {pdfNotice}
+                      </p>
+                    )}
 
                     <button
                       type="button"
@@ -1111,27 +1157,48 @@ export function WrappedStoryView({
 
         {/* Bottom slide controls */}
         <div className="relative z-10 flex items-center justify-between gap-4 pt-4">
-          <button
-            type="button"
-            onClick={() => setIsPlaying((p) => !p)}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
-            style={{
-              backgroundColor: theme.controlBg,
-              color: theme.ink,
-            }}
-          >
-            {isPlaying ? (
-              <>
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Pause</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Auto-Play</span>
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+              style={{
+                backgroundColor: theme.controlBg,
+                color: theme.ink,
+              }}
+            >
+              {isPlaying ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Auto-Play</span>
+                </>
+              )}
+            </button>
+
+            <div
+              className="hidden items-center gap-1.5 font-mono text-[10px] md:flex"
+              style={{ color: theme.muted }}
+              aria-hidden="true"
+            >
+              <kbd className="rounded border px-1.5 py-0.5" style={{ borderColor: theme.border }}>
+                ←
+              </kbd>
+              <kbd className="rounded border px-1.5 py-0.5" style={{ borderColor: theme.border }}>
+                →
+              </kbd>
+              <span>navigate</span>
+              <span className="mx-0.5">·</span>
+              <kbd className="rounded border px-1.5 py-0.5" style={{ borderColor: theme.border }}>
+                Space
+              </kbd>
+              <span>play</span>
+            </div>
+          </div>
 
           <div className="flex items-center gap-2">
             <button

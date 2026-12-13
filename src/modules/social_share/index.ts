@@ -9,6 +9,8 @@ export {
 export {
   buildSocialCaption,
   buildTailoredCliCommand,
+  exportSinglePosterPdf,
+  renderSocialPosterCanvas,
   renderSocialPosterDataUrl,
 } from './logic/shareUtils';
 export {

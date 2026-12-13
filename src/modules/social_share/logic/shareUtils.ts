@@ -9,6 +9,7 @@ import {
 } from '../models/types';
 import type { WrappedInsights } from './insightGenerator';
 import { drawAgentIconOnCanvas } from './agentCanvasIcons';
+import { buildMultiPagePdf, dataUrlToUint8Array } from './pdfBuilder';
 
 export interface TailoredCommandOptions {
   source: 'npx' | 'github';
@@ -55,47 +56,94 @@ export interface SocialCaptionInput {
 }
 
 /**
- * Generates a concise, natural social caption tailored for TikTok, LinkedIn, or X.
+ * Generates a dynamic, telemetry-driven social caption tailored to the user's
+ * actual usage patterns and target platform (TikTok, LinkedIn, or X).
  */
 export function buildSocialCaption(input: SocialCaptionInput): string {
   const total = formatCompactTokens(input.stats.totalTokens);
   const topAgent = input.stats.agents[0]?.label ?? 'AI coding agents';
   const topAgentPct = Math.round(input.stats.agents[0]?.sharePct ?? 0);
+  const agentCount = input.stats.agents.length;
+  const topModelRaw = input.stats.models[0]?.model;
+  const topModel = topModelRaw
+    ? topModelRaw.replace(/-\d{8}$/, '').replace(/-/g, ' ')
+    : null;
   const peak = input.stats.peakHourLabel;
-  const gradePart = input.builderGrade ? ` (Grade ${input.builderGrade})` : '';
-  const quipLine = input.customLine?.trim() ? ` "${input.customLine.trim()}"` : '';
+  const peakHour = input.stats.peakHour;
+  const isNight = peakHour >= 21 || peakHour <= 4;
+  const isEarly = peakHour >= 5 && peakHour <= 9;
+  const estLoc = formatCompactTokens(Math.max(1, Math.round(input.stats.outputTokens / 14)));
+  const streak = input.stats.longestStreakDays;
+  const busiestMonth = input.stats.busiestMonth?.label;
+  const gradePart = input.builderGrade ? ` · Grade ${input.builderGrade}` : '';
+
+  // Dynamic behavioral hook driven directly by the user's telemetry
+  const behaviorHook =
+    streak >= 21
+      ? `${streak}-day peak streak.`
+      : isNight
+      ? `Peak flow at ${peak} (after-hours builder).`
+      : isEarly
+      ? `Peak flow at ${peak} before standup.`
+      : input.cacheHitRatePct >= 65
+      ? `${formatPercent(input.cacheHitRatePct)} prompt cache reuse.`
+      : `~${estLoc} lines of code generated.`;
+
+  const stackTag =
+    agentCount >= 3
+      ? `${agentCount} agents in rotation, led by ${topAgent} (${topAgentPct}%)`
+      : `${topAgent} (${topAgentPct}%)`;
 
   if (input.format === 'tiktok') {
-    const lead = input.isCarousel
-      ? `Swipe through my 2026 Year in Code (8 slides):`
+    const opener = input.isCarousel
+      ? `My 2026 Year in Code (8 slides):`
       : `My 2026 Year in Code:`;
-    return `${lead} ${total} tokens across ${input.activeDays} days — "${input.archetypeTitle}"${gradePart}.${quipLine} ${topAgent} carried ${topAgentPct}% of my stack, peak hour ${peak}. Scanned locally with npx agentpass@latest #AgentWrapped #Coding #AI`;
+    return [
+      `${opener} ${total} tokens across ${input.activeDays} days (${input.archetypeTitle}${gradePart}).`,
+      `${stackTag} · ${behaviorHook}`,
+      `100% local scan: npx agentpass@latest #AgentWrapped #Coding #AI`,
+    ].join(' ');
   }
 
   if (input.format === 'linkedin') {
     const stackList = input.stats.agents
       .slice(0, 3)
       .map((a) => `${a.label} (${Math.round(a.sharePct)}%)`)
-      .join(', ');
-    const lead = input.isCarousel
-      ? `Swipe through my full 8-slide 2026 Year in Code — ${total} tokens across ${input.activeDays} active days (${input.stats.longestStreakDays}-day peak streak).`
-      : `My 2026 Year in Code — ${total} tokens across ${input.activeDays} active days (${input.stats.longestStreakDays}-day peak streak).`;
+      .join(' · ');
+
+    const opener = input.isCarousel
+      ? `I ran a local audit of my 2026 AI coding logs — swipe through all 8 slides.`
+      : `I ran a local audit of my 2026 AI coding logs: ${total} tokens across ${input.activeDays} active days.`;
+
+    const takeaway =
+      agentCount >= 3
+        ? `Biggest takeaway: no single tool did everything — ${agentCount} agents split the year, with ${topAgent} leading at ${topAgentPct}%.`
+        : isNight
+        ? `Biggest takeaway: most of my deep work happened late (${peak} peak) with a ${streak}-day longest streak.`
+        : `Biggest takeaway: ${topAgent} carried ${topAgentPct}% of the workload${busiestMonth ? `, peaking in ${busiestMonth}` : ''}.`;
+
     return [
-      lead,
-      ...(input.customLine?.trim() ? [``, `“${input.customLine.trim()}”`] : []),
+      opener,
       ``,
+      `• Volume: ${total} tokens (~${estLoc} lines generated) across ${input.activeDays} days`,
       `• Archetype: ${input.archetypeTitle}${gradePart}`,
-      `• Stack mix: ${stackList}`,
+      `• Stack: ${stackList || topAgent}`,
+      ...(topModel ? [`• Top model: ${topModel}`] : []),
       `• Prompt cache hit rate: ${formatPercent(input.cacheHitRatePct)}`,
-      `• Peak flow hour: ${peak}`,
+      `• Peak hour & streak: ${peak} · ${streak}-day peak streak`,
       ``,
-      `Generated 100% locally on-device with zero prompt uploads: npx agentpass@latest`,
+      takeaway,
+      ``,
+      `Scanned 100% locally on-device (zero prompts uploaded): npx agentpass@latest`,
       `github.com/${PROJECT_META.githubSlug}`,
     ].join('\n');
   }
 
-  const lead = input.isCarousel ? `My 2026 Year in Code (8-slide thread):` : `My 2026 Year in Code:`;
-  return `${lead} ${total} tokens across ${input.activeDays} days — ${input.archetypeTitle}${gradePart}.${quipLine} Lead IDE: ${topAgent} (${topAgentPct}%). Run yours locally: npx agentpass@latest`;
+  // X (must stay <= 280 chars)
+  const lead = input.isCarousel ? `My 2026 Year in Code (8 slides):` : `My 2026 Year in Code:`;
+  const candidate = `${lead} ${total} tokens in ${input.activeDays}d — ${input.archetypeTitle}${gradePart}. ${stackTag}. ${behaviorHook} Run locally: npx agentpass@latest`;
+  if (candidate.length <= 280) return candidate;
+  return `${lead} ${total} tokens in ${input.activeDays}d (${input.archetypeTitle}). Lead: ${topAgent} (${topAgentPct}%). Run locally: npx agentpass@latest`.slice(0, 280);
 }
 
 function drawRoundedRectFill(
@@ -148,11 +196,7 @@ function drawWrappedPosterQuote(
   if (line) ctx.fillText(line, x, curY);
 }
 
-/**
- * Renders a crisp high-resolution editorial print PNG poster tailored to
- * TikTok (1080×1920), LinkedIn (1080×1350), or X (1200×630) directly in-browser.
- */
-export function renderSocialPosterDataUrl(opts: {
+export interface SocialPosterRenderOptions {
   format: SocialFormat;
   edition: PrintEditionId;
   profile: HolderProfile;
@@ -162,7 +206,36 @@ export function renderSocialPosterDataUrl(opts: {
   archetypeTitle: string;
   insights?: WrappedInsights;
   activeLine?: string;
-}): string {
+}
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+/**
+ * Renders the exact Wrapped Poster onto an HTMLCanvasElement matching SocialPosterCard.
+ * When `framed` is true (used for PDF export), frames the rounded card on a clean gallery
+ * margin with soft specimen shadow so PDF viewers display the card cleanly instead of
+ * stretching edge-to-edge full-screen.
+ */
+export function renderSocialPosterCanvas(
+  opts: SocialPosterRenderOptions,
+  layout: { framed?: boolean } = {}
+): HTMLCanvasElement {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[0];
   const theme = PRINT_EDITIONS[opts.edition];
   const canvas = document.createElement('canvas');
@@ -170,7 +243,7 @@ export function renderSocialPosterDataUrl(opts: {
   canvas.height = spec.height;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
+  if (!ctx) return canvas;
 
   const W = spec.width;
   const H = spec.height;
@@ -182,18 +255,48 @@ export function renderSocialPosterDataUrl(opts: {
   );
   const quoteLine =
     opts.activeLine?.trim() ||
+    opts.insights?.usageSummaryLine ||
     opts.insights?.memeLines[0] ||
     `Peak coding velocity at ${opts.stats.peakHourLabel}.`;
+
+  if (layout.framed) {
+    // Clean gallery page surface with subtle margin + rounded card specimen shadow
+    ctx.fillStyle = '#F3F3F1';
+    ctx.fillRect(0, 0, W, H);
+    const margin = opts.format === 'x' ? 36 : 56;
+    const cardW = W - margin * 2;
+    const cardH = H - margin * 2;
+    const radius = opts.format === 'x' ? 24 : 32;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(17, 17, 17, 0.16)';
+    ctx.shadowBlur = 36;
+    ctx.shadowOffsetY = 14;
+    traceRoundedRect(ctx, margin, margin, cardW, cardH, radius);
+    ctx.fillStyle = theme.bg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    traceRoundedRect(ctx, margin, margin, cardW, cardH, radius);
+    ctx.clip();
+    ctx.translate(margin, margin);
+    ctx.scale(cardW / W, cardH / H);
+  }
 
   // Background paper fill
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Editorial registration border frame
+  // Inner rounded registration frame matching SocialPosterCard
   const pad = opts.format === 'x' ? 48 : 68;
+  ctx.save();
   ctx.strokeStyle = theme.border;
+  ctx.globalAlpha = 0.7;
   ctx.lineWidth = 2;
-  ctx.strokeRect(pad / 2, pad / 2, W - pad, H - pad);
+  traceRoundedRect(ctx, pad / 2, pad / 2, W - pad, H - pad, 18);
+  ctx.stroke();
+  ctx.restore();
 
   const drawRadialSculpture = (cx: number, cy: number, scale: number) => {
     const maxHour = Math.max(1, ...opts.stats.hourly.map((h) => h.totalTokens));
@@ -287,10 +390,10 @@ export function renderSocialPosterDataUrl(opts: {
 
     ctx.fillStyle = theme.mutedInk;
     ctx.textAlign = 'center';
-    ctx.font = `600 ${Math.round(13 * scale)}px "JetBrains Mono", monospace`;
+    ctx.font = `600 ${Math.round(13 * scale)}px "Geist Mono", monospace`;
     ctx.fillText('PEAK', cx, cy - 6 * scale);
     ctx.fillStyle = theme.ink;
-    ctx.font = `700 ${Math.round(16 * scale)}px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${Math.round(16 * scale)}px "Geist Mono", monospace`;
     ctx.fillText(opts.stats.peakHourLabel, cx, cy + 16 * scale);
     ctx.textAlign = 'left';
   };
@@ -300,24 +403,24 @@ export function renderSocialPosterDataUrl(opts: {
 
   if (opts.format === 'x') {
     ctx.fillStyle = theme.ink;
-    ctx.font = '800 24px "Bricolage Grotesque", sans-serif';
+    ctx.font = '800 24px "Geist", -apple-system, sans-serif';
     ctx.fillText(masthead, pad, pad + 26);
 
     const mastW = ctx.measureText(masthead).width;
     ctx.fillStyle = theme.surfaceTint;
     drawRoundedRectFill(ctx, pad + mastW + 16, pad + 3, 128, 30, 8);
     ctx.fillStyle = theme.accent;
-    ctx.font = '700 15px "JetBrains Mono", monospace';
+    ctx.font = '700 15px "Geist Mono", monospace';
     ctx.fillText(gradeBadge, pad + mastW + 30, pad + 24);
 
     ctx.fillStyle = theme.mutedInk;
     ctx.textAlign = 'right';
-    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.font = '600 18px "Geist Mono", monospace';
     ctx.fillText(handleText || '100% LOCAL', W - pad, pad + 24);
     ctx.textAlign = 'left';
 
     ctx.fillStyle = theme.accent;
-    ctx.font = '700 26px "Bricolage Grotesque", sans-serif';
+    ctx.font = '700 26px "Geist", -apple-system, sans-serif';
     ctx.fillText(opts.archetypeTitle, pad, 146);
 
     // IDE icons strip
@@ -335,12 +438,14 @@ export function renderSocialPosterDataUrl(opts: {
     });
 
     ctx.fillStyle = theme.ink;
-    ctx.font = '800 112px "Bricolage Grotesque", sans-serif';
+    ctx.font = '800 112px "Geist", -apple-system, sans-serif';
     ctx.fillText(formatCompactTokens(opts.stats.totalTokens), pad, 258);
 
-    ctx.fillStyle = theme.ink;
-    ctx.font = '500 21px "Bricolage Grotesque", sans-serif';
-    drawWrappedPosterQuote(ctx, `“${quoteLine}”`, pad, 304, 650, 28, 2);
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(pad, 282, 4, 54);
+    ctx.fillStyle = theme.mutedInk;
+    ctx.font = '500 20px "Geist", -apple-system, sans-serif';
+    drawWrappedPosterQuote(ctx, quoteLine, pad + 18, 304, 632, 28, 2);
 
     const metrics = [
       { label: 'DAYS', val: `${opts.activeDays}` },
@@ -351,42 +456,42 @@ export function renderSocialPosterDataUrl(opts: {
     metrics.forEach((m, idx) => {
       const mx = pad + idx * 165;
       ctx.fillStyle = theme.mutedInk;
-      ctx.font = '600 13px "JetBrains Mono", monospace';
+      ctx.font = '600 13px "Geist Mono", monospace';
       ctx.fillText(m.label, mx, 434);
       ctx.fillStyle = theme.ink;
-      ctx.font = '700 28px "JetBrains Mono", monospace';
+      ctx.font = '700 28px "Geist Mono", monospace';
       ctx.fillText(m.val, mx, 472);
     });
 
     drawRadialSculpture(W - 235, H / 2 + 10, 1.04);
 
     ctx.fillStyle = theme.mutedInk;
-    ctx.font = '500 16px "JetBrains Mono", monospace';
+    ctx.font = '500 16px "Geist Mono", monospace';
     ctx.fillText(`${displayName}  ·  npx agentpass@latest`, pad, H - pad + 4);
   } else {
     const isTikTok = opts.format === 'tiktok';
 
     // Top masthead + Grade badge + handle
     ctx.fillStyle = theme.ink;
-    ctx.font = '800 32px "Bricolage Grotesque", sans-serif';
+    ctx.font = '800 32px "Geist", -apple-system, sans-serif';
     ctx.fillText(masthead, pad, pad + 34);
 
     const mastW = ctx.measureText(masthead).width;
     ctx.fillStyle = theme.surfaceTint;
     drawRoundedRectFill(ctx, pad + mastW + 20, pad + 4, 152, 38, 10);
     ctx.fillStyle = theme.accent;
-    ctx.font = '700 19px "JetBrains Mono", monospace';
+    ctx.font = '700 19px "Geist Mono", monospace';
     ctx.fillText(gradeBadge, pad + mastW + 38, pad + 30);
 
     ctx.fillStyle = theme.mutedInk;
     ctx.textAlign = 'right';
-    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.font = '600 22px "Geist Mono", monospace';
     ctx.fillText(handleText || 'ON-DEVICE', W - pad, pad + 32);
     ctx.textAlign = 'left';
 
     // Archetype + IDE icon badges
     ctx.fillStyle = theme.accent;
-    ctx.font = '700 34px "Bricolage Grotesque", sans-serif';
+    ctx.font = '700 34px "Geist", -apple-system, sans-serif';
     ctx.fillText(opts.archetypeTitle, pad, isTikTok ? 210 : 182);
 
     const usedAgents = opts.stats.agents.slice(0, 4);
@@ -405,22 +510,22 @@ export function renderSocialPosterDataUrl(opts: {
 
     // Hero token figure
     ctx.fillStyle = theme.ink;
-    ctx.font = `800 ${isTikTok ? 156 : 136}px "Bricolage Grotesque", sans-serif`;
+    ctx.font = `800 ${isTikTok ? 156 : 136}px "Geist", -apple-system, sans-serif`;
     ctx.fillText(formatCompactTokens(opts.stats.totalTokens), pad, isTikTok ? 366 : 312);
 
-    // Pull-quote box with witty/custom line
+    // Usage-derived summary with left accent bar (matches SocialPosterCard)
     const quoteBoxY = isTikTok ? 404 : 344;
-    const quoteBoxH = isTikTok ? 112 : 96;
-    ctx.fillStyle = theme.surfaceTint;
-    drawRoundedRectFill(ctx, pad, quoteBoxY, W - pad * 2, quoteBoxH, 16);
-    ctx.fillStyle = theme.ink;
-    ctx.font = `500 ${isTikTok ? 27 : 24}px "Bricolage Grotesque", sans-serif`;
+    const quoteBoxH = isTikTok ? 96 : 84;
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(pad, quoteBoxY + 6, 5, quoteBoxH - 12);
+    ctx.fillStyle = theme.mutedInk;
+    ctx.font = `500 ${isTikTok ? 26 : 23}px "Geist", -apple-system, sans-serif`;
     drawWrappedPosterQuote(
       ctx,
-      `“${quoteLine}”`,
-      pad + 26,
-      quoteBoxY + (isTikTok ? 44 : 38),
-      W - pad * 2 - 52,
+      quoteLine,
+      pad + 22,
+      quoteBoxY + (isTikTok ? 36 : 32),
+      W - pad * 2 - 26,
       isTikTok ? 36 : 32,
       2
     );
@@ -431,17 +536,17 @@ export function renderSocialPosterDataUrl(opts: {
     // Top 3 agents stack with icons
     const listStartY = isTikTok ? 1315 : 975;
     ctx.fillStyle = theme.mutedInk;
-    ctx.font = '600 19px "JetBrains Mono", monospace';
+    ctx.font = '600 19px "Geist Mono", monospace';
     ctx.fillText('TOP IDES & AGENTS', pad, listStartY);
 
     opts.stats.agents.slice(0, 3).forEach((agent, idx) => {
       const y = listStartY + 56 + idx * (isTikTok ? 68 : 54);
       drawAgentIconOnCanvas(ctx, agent.agent, pad + 18, y - 10, 26, theme.accent, theme.surfaceTint);
       ctx.fillStyle = theme.ink;
-      ctx.font = '600 30px "Bricolage Grotesque", sans-serif';
+      ctx.font = '600 30px "Geist", -apple-system, sans-serif';
       ctx.fillText(agent.label, pad + 52, y);
       ctx.textAlign = 'right';
-      ctx.font = '700 28px "JetBrains Mono", monospace';
+      ctx.font = '700 28px "Geist Mono", monospace';
       ctx.fillText(formatPercent(agent.sharePct), W - pad, y);
       ctx.textAlign = 'left';
     });
@@ -458,21 +563,70 @@ export function renderSocialPosterDataUrl(opts: {
     kpis.forEach((k, idx) => {
       const kx = pad + idx * colW;
       ctx.fillStyle = theme.mutedInk;
-      ctx.font = '600 16px "JetBrains Mono", monospace';
+      ctx.font = '600 16px "Geist Mono", monospace';
       ctx.fillText(k.label, kx, kpiY);
       ctx.fillStyle = theme.ink;
-      ctx.font = '700 34px "JetBrains Mono", monospace';
+      ctx.font = '700 34px "Geist Mono", monospace';
       ctx.fillText(k.value, kx, kpiY + 44);
     });
 
     // Footer CTA
     ctx.fillStyle = theme.mutedInk;
-    ctx.font = '600 20px "JetBrains Mono", monospace';
+    ctx.font = '600 20px "Geist Mono", monospace';
     ctx.fillText(displayName, pad, H - pad + 4);
     ctx.textAlign = 'right';
     ctx.fillText('npx agentpass@latest', W - pad, H - pad + 4);
     ctx.textAlign = 'left';
   }
 
+  if (layout.framed) {
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
+/**
+ * Renders a crisp high-resolution editorial print PNG poster tailored to
+ * TikTok (1080×1920), LinkedIn (1080×1350), or X (1200×630) directly in-browser.
+ */
+export function renderSocialPosterDataUrl(opts: SocialPosterRenderOptions): string {
+  const canvas = renderSocialPosterCanvas(opts, { framed: false });
   return canvas.toDataURL('image/png');
+}
+
+/**
+ * Exports a 1-page PDF matching the exact gallery-framed SocialPosterCard on screen.
+ */
+export function exportSinglePosterPdf(opts: SocialPosterRenderOptions): {
+  filename: string;
+  byteLength: number;
+} {
+  const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
+  const canvas = renderSocialPosterCanvas(opts, { framed: true });
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const pdfBytes = buildMultiPagePdf([
+    {
+      jpegBytes: dataUrlToUint8Array(jpegDataUrl),
+      widthPx: spec.width,
+      heightPx: spec.height,
+    },
+  ]);
+
+  const handleSlug =
+    (opts.profile.handle || '2026').replace(/[^a-z0-9_-]/gi, '').toLowerCase() || '2026';
+  const filename = `agentwrapped-2026-${handleSlug}-${spec.filenameTag}-card.pdf`;
+  const pdfCopy = new Uint8Array(pdfBytes.byteLength);
+  pdfCopy.set(pdfBytes);
+  const blob = new Blob([pdfCopy.buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  return { filename, byteLength: pdfBytes.byteLength };
 }

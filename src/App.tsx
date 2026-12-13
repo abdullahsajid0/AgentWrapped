@@ -223,7 +223,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F5F0] text-[#171614]">
+    <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-[#111111]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={(tab) => exitSharedView(tab)}
@@ -324,6 +324,7 @@ export default function App() {
                 onToggleHideCosts={() => setHideCosts((v) => !v)}
                 onUpdateProfile={setProfile}
                 onAddParsedSource={handleAddParsedSource}
+                onLoadDemoPreset={handleLoadDemoPreset}
                 onStartStory={() => setActiveTab('story')}
                 onGoToImport={() => setActiveTab('import')}
               />
@@ -363,16 +364,16 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-[#E2DDD4] py-7 text-xs text-[#6B665E]">
+      <footer className="border-t border-[#EAEAEA] py-6 text-xs text-[#737373]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <span className="font-semibold text-[#171614]">AgentWrapped 2026</span>
+            <span className="font-semibold text-[#111111]">AgentWrapped 2026</span>
             <span aria-hidden="true">·</span>
             <a
               href={PROJECT_META.githubUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-mono text-[#57534E] underline underline-offset-4 hover:text-[#171614]"
+              className="font-mono text-[#525252] underline underline-offset-4 hover:text-[#111111]"
             >
               github.com/{PROJECT_META.githubSlug}
             </a>
@@ -393,6 +394,7 @@ export default function App() {
           profile={profile}
           stats={stats}
           records={activeRecords}
+          hideCosts={hideCosts}
           onClose={() => setExportOpen(false)}
         />
       )}

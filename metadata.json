@@ -1,6 +1,6 @@
 {
-  "name": "AgentPass 2026",
-  "description": "Local-first 2026 AI coding agent Wrapped and interactive Developer Passport for Antigravity, Codex, Claude Code, Gemini CLI, Cursor, and more — processed 100% on your device.",
+  "name": "AgentWrapped 2026",
+  "description": "Local-first 2026 AI coding agent Wrapped for Antigravity, Codex, Claude Code, Gemini CLI, Cursor, Windsurf, and OpenCode — processed 100% on your device.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

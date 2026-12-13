@@ -268,4 +268,69 @@ describe('Telemetry Core (Blueprint Compliance)', () => {
     assert.ok(claudeCov?.retentionWarning?.includes('30 days'));
     assert.ok(claudeCov?.recommendation?.includes('cleanupPeriodDays'));
   });
+
+  it('deduplicates Claude Code chunks by message.id + requestId, keeps final streamed output, and avoids double-billing cache creation', () => {
+    const lines = [
+      JSON.stringify({
+        timestamp: '2026-12-02T10:00:00Z',
+        requestId: 'req_1',
+        message: {
+          id: 'msg_stream_1',
+          model: 'claude-sonnet-4-6',
+          usage: {
+            input_tokens: 1000,
+            output_tokens: 20,
+            cache_read_input_tokens: 8000,
+            cache_creation_input_tokens: 1000,
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-02T10:00:03Z',
+        requestId: 'req_1',
+        message: {
+          id: 'msg_stream_1',
+          model: 'claude-sonnet-4-6',
+          usage: {
+            input_tokens: 1000,
+            output_tokens: 450,
+            cache_read_input_tokens: 8000,
+            cache_creation_input_tokens: 1000,
+          },
+        },
+      }),
+    ];
+
+    const events = parseClaudeCodeJsonlLines(lines, {
+      sessionId: 'sess-stream',
+      projectKey: 'Project A',
+      fallbackTimestampMs: Date.UTC(2026, 11, 2),
+    });
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].outputTokens, 450);
+
+    // Total input = fresh(1000) + cacheRead(8000) + cacheCreate(1000) = 10000 -> cache hit = 80%
+    const report = buildIntegrityReport(
+      [
+        {
+          id: 'rec-1',
+          sourceId: 's',
+          agent: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          timestamp: '2026-12-02T10:00:03Z',
+          inputTokens: 10_000,
+          outputTokens: 450,
+          cachedTokens: 8_000,
+          cacheCreationTokens: 1_000,
+          reasoningTokens: 0,
+          sessions: 1,
+          toolCalls: 1,
+          project: 'Project A',
+        },
+      ],
+      1
+    );
+    assert.equal(Math.round(report.cleanCacheHitRatePct), 80);
+  });
 });

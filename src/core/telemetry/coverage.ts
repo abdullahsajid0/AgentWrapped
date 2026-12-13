@@ -102,13 +102,13 @@ export function buildIntegrityReport(
 
     const cacheRead = Math.max(0, rec.cachedTokens);
     const cacheCreate = Math.max(0, rec.cacheCreationTokens ?? 0);
-    // Normalize fresh input cleanly so cache reads are never double-counted
-    const freshInput = Math.max(0, rec.inputTokens - cacheRead);
+    // SessionRecord.inputTokens includes fresh + cacheRead + cacheCreate -> subtract both cache buckets cleanly
+    const freshInput = Math.max(0, rec.inputTokens - cacheRead - cacheCreate);
 
     if (CACHE_REPORTING_AGENTS.has(rec.agent)) {
       cacheReportingAgentsPresent.add(rec.agent);
       cacheReadSum += cacheRead;
-      cacheEligibleInputSum += freshInput + cacheRead;
+      cacheEligibleInputSum += freshInput + cacheRead + cacheCreate;
     }
 
     const pricing = computeApiEquivalentCost({

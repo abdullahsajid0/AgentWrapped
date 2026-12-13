@@ -1,5 +1,6 @@
 import type { AggregatedStats } from '../../../core/models/domain';
 import type { IntegrityReport } from '../../../core/telemetry';
+import { cleanModelDisplayName } from '../../../core/telemetry';
 import {
   formatCompactTokens,
   formatCurrencyUsd,
@@ -14,6 +15,9 @@ export interface WrappedInsights {
   readonly builderGrade: BuilderGrade;
   readonly gradeLabel: string;
   readonly gradeSummary: string;
+  /** Primary usage-derived summary line shown automatically on the Wrapped poster */
+  readonly usageSummaryLine: string;
+  /** Telemetry-backed usage highlights (kept compatible with tests) */
   readonly memeLines: readonly string[];
   readonly heroSentence: string;
   readonly cadenceSentence: string;
@@ -25,8 +29,8 @@ export interface WrappedInsights {
 }
 
 /**
- * Computes a deterministic developer grade, witty telemetry-backed meme lines,
- * and extra personal stats from local agent logs. Pure function — zero UI imports.
+ * Computes a deterministic developer grade and authentic telemetry-backed
+ * usage highlights directly from local agent logs. Pure function — zero UI imports.
  */
 export function buildWrappedInsights(
   stats: AggregatedStats,
@@ -35,10 +39,7 @@ export function buildWrappedInsights(
 ): WrappedInsights {
   const activeDays = Math.max(1, integrity.deduplicatedActiveDays);
   const novelCount = Math.max(1, Math.round(stats.totalTokens / 115_000));
-  const estimatedLinesOfCode = Math.max(
-    1,
-    Math.round(stats.outputTokens / 14)
-  );
+  const estimatedLinesOfCode = Math.max(1, Math.round(stats.outputTokens / 14));
 
   // Weekend shipping ratio
   let weekendTokens = 0;
@@ -77,8 +78,9 @@ export function buildWrappedInsights(
 
   const gradeSummary = `Grade ${builderGrade} · ${gradeLabel}`;
 
-  // Lead agent and peak hour context
+  // Lead agent, top model, and peak hour context
   const lead = stats.agents[0];
+  const topModel = stats.models[0] ? cleanModelDisplayName(stats.models[0].model) : null;
   const agentCount = stats.agents.length;
   const peakHour = stats.peakHour;
   const isNight = peakHour >= 21 || peakHour <= 4;
@@ -92,28 +94,42 @@ export function buildWrappedInsights(
   const locShort = formatCompactTokens(estimatedLinesOfCode);
   const cachePct = Math.round(integrity.cleanCacheHitRatePct);
 
-  // 5 personalized, witty / meme developer lines derived directly from user telemetry
+  // 5 authentic, usage-driven telemetry statements (zero generic jokes)
   const memeLines: string[] = [
-    `Your agents wrote ~${locShort} lines of code. Your keyboard mostly supervised.`,
+    lead
+      ? `~${locShort} lines of code generated across ${activeDays} active days, led by ${lead.label} (${Math.round(lead.sharePct)}%).`
+      : `~${locShort} lines of code generated across ${activeDays} active days in 2026.`,
     isNight
-      ? `Peak velocity at ${stats.peakHourLabel}. Sleep is just uncached latency.`
+      ? `Peak velocity hit at ${stats.peakHourLabel} — ${Math.round(integrity.midnightSharePct)}% of your sessions ran after hours.`
       : isEarly
-      ? `Shipping at ${stats.peakHourLabel} before Slack even wakes up.`
-      : `Peak flow at ${stats.peakHourLabel}. Zero 3AM panic, pure merged PRs.`,
+      ? `Early-morning builder: peak output hit at ${stats.peakHourLabel} across ${activeDays} active days.`
+      : `Focused daylight rhythm peaking at ${stats.peakHourLabel}, with ${weekendSharePct}% of tokens shipped on weekends.`,
     agentCount >= 3 && lead
-      ? `${agentCount} coding agents in rotation, led by ${lead.label}. Zero loyalty, maximum shipping.`
+      ? `${agentCount} coding agents in rotation — ${lead.label} carried ${Math.round(lead.sharePct)}%${topModel ? ` on ${topModel}` : ''}.`
       : lead
-      ? `${lead.label} carried ${Math.round(lead.sharePct)}% of your year. True ride-or-die.`
-      : `${formatCompactTokens(stats.totalTokens)} tokens shipped — still zero comments in main.ts.`,
+      ? `${lead.label} powered ${Math.round(lead.sharePct)}% of your 2026 output${topModel ? `, anchored by ${topModel}` : ''}.`
+      : `${formatCompactTokens(stats.totalTokens)} tokens processed across ${stats.totalSessions.toLocaleString('en-US')} sessions.`,
     cachePct >= 50
-      ? `${cachePct}% prompt cache hit rate — your context window basically pays rent.`
-      : `${formatExactNumber(novelCount)} paperback novels of tokens. Still no README updated.`,
+      ? `${formatPercent(integrity.cleanCacheHitRatePct)} prompt cache reuse across ${formatExactNumber(novelCount)} novels of context.`
+      : `${formatExactNumber(novelCount)} novels worth of context processed across ${stats.totalSessions.toLocaleString('en-US')} sessions.`,
     stats.longestStreakDays >= 7
-      ? `${stats.longestStreakDays}-day coding streak. Even your git graph needs a vacation.`
-      : `${activeDays} active days in 2026 — Grade ${builderGrade} energy, zero burnout.`,
+      ? `${stats.longestStreakDays}-day peak streak with ${stats.busiestMonth ? `${stats.busiestMonth.label} as your busiest month` : `${activeDays} active days`}.`
+      : `${activeDays} active days in 2026 — ${stats.totalToolCalls.toLocaleString('en-US')} autonomous tool actions logged.`,
   ];
 
-  const heroSentence = `You paired through ${formatCompactTokens(stats.totalTokens)} tokens — roughly ${formatExactNumber(novelCount)} paperback novels of code across ${activeDays} active days.`;
+  // Dynamically pick the single sharpest usage-derived summary line for the Wrapped card
+  let usageSummaryLine = memeLines[0];
+  if (stats.longestStreakDays >= 21 && lead) {
+    usageSummaryLine = `${stats.longestStreakDays}-day peak streak across ${activeDays} active days, led by ${lead.label} (${Math.round(lead.sharePct)}%).`;
+  } else if (isNight && integrity.midnightSharePct >= 28) {
+    usageSummaryLine = `After-hours flow peaking at ${stats.peakHourLabel} — ~${locShort} lines of code across ${activeDays} days.`;
+  } else if (cachePct >= 65 && topModel) {
+    usageSummaryLine = `${formatPercent(integrity.cleanCacheHitRatePct)} cache reuse on ${topModel} — ~${locShort} lines of code shipped.`;
+  } else if (agentCount >= 3 && lead) {
+    usageSummaryLine = `${agentCount} agents in rotation, led by ${lead.label} (${Math.round(lead.sharePct)}%) · peak flow at ${stats.peakHourLabel}.`;
+  }
+
+  const heroSentence = `${formatCompactTokens(stats.totalTokens)} tokens across ${activeDays} active days — roughly ${formatExactNumber(novelCount)} books of context processed locally.`;
 
   const cadenceSentence = isNight
     ? `While most engineers logged off, you hit peak velocity at ${stats.peakHourLabel}.`
@@ -146,6 +162,7 @@ export function buildWrappedInsights(
     builderGrade,
     gradeLabel,
     gradeSummary,
+    usageSummaryLine,
     memeLines,
     heroSentence,
     cadenceSentence,

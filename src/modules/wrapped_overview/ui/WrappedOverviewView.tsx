@@ -8,9 +8,8 @@ import {
   Download,
   FileText,
   FolderArchive,
+  Maximize2,
   Play,
-  RotateCcw,
-  Shuffle,
   SlidersHorizontal,
   Terminal,
   Upload,
@@ -32,6 +31,7 @@ import {
   buildWrappedInsights,
   exportCarouselZipPack,
   exportSingleDeckSlidePng,
+  exportSinglePosterPdf,
   exportStoryDeckPdf,
   PRINT_EDITIONS,
   renderSocialPosterDataUrl,
@@ -51,6 +51,7 @@ interface WrappedOverviewViewProps {
   onToggleHideCosts: () => void;
   onUpdateProfile: (next: HolderProfile) => void;
   onAddParsedSource: (source: ImportSource, records: SessionRecord[]) => void;
+  onLoadDemoPreset: (preset: 'multi-agent' | 'antigravity-codex') => void;
   onStartStory: () => void;
   onGoToImport: () => void;
 }
@@ -66,13 +67,14 @@ export function WrappedOverviewView({
   onToggleHideCosts,
   onUpdateProfile,
   onAddParsedSource,
+  onLoadDemoPreset,
   onStartStory,
   onGoToImport,
 }: WrappedOverviewViewProps) {
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>(ALL_AGENT_IDS);
   const [cmdSource, setCmdSource] = useState<'npx' | 'github'>('npx');
   const [showCmdOptions, setShowCmdOptions] = useState(false);
-  const [showUploadBoxAgain, setShowUploadBoxAgain] = useState(false);
+  const [demoPreset, setDemoPreset] = useState<'multi-agent' | 'antigravity-codex'>('multi-agent');
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
@@ -80,11 +82,11 @@ export function WrappedOverviewView({
   const [edition, setEdition] = useState<PrintEditionId>('cobalt');
   const [shareMode, setShareMode] = useState<'single' | 'carousel'>('single');
   const [carouselSlide, setCarouselSlide] = useState(0);
-  const [memeIndex, setMemeIndex] = useState(0);
-  const [customLine, setCustomLine] = useState('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const integrity = useMemo(
@@ -96,9 +98,6 @@ export function WrappedOverviewView({
     () => buildWrappedInsights(stats, integrity, hideCosts),
     [stats, integrity, hideCosts]
   );
-
-  const activeMemeLine = insights.memeLines[memeIndex % insights.memeLines.length] ?? insights.memeLines[0];
-  const activeLine = customLine.trim() ? customLine : activeMemeLine;
 
   const tailoredCommand = useMemo(
     () =>
@@ -147,7 +146,7 @@ export function WrappedOverviewView({
       cacheHitRatePct: integrity.cleanCacheHitRatePct,
       archetypeTitle: integrity.archetype.title,
       insights,
-      activeLine,
+      activeLine: insights.usageSummaryLine,
     });
     if (!url) return;
     const handleSlug = (profile.handle || '2026').replace(/[^a-z0-9_-]/gi, '').toLowerCase();
@@ -158,6 +157,22 @@ export function WrappedOverviewView({
     showExportNotice(`Saved ${spec.shortLabel} poster PNG`);
   };
 
+  const handleDownloadCardPdf = () => {
+    const spec = SOCIAL_FORMATS.find((f) => f.id === socialFormat) ?? SOCIAL_FORMATS[1];
+    exportSinglePosterPdf({
+      format: socialFormat,
+      edition,
+      profile,
+      stats,
+      activeDays: integrity.deduplicatedActiveDays,
+      cacheHitRatePct: integrity.cleanCacheHitRatePct,
+      archetypeTitle: integrity.archetype.title,
+      insights,
+      activeLine: insights.usageSummaryLine,
+    });
+    showExportNotice(`Saved ${spec.shortLabel} Card PDF`);
+  };
+
   const handleDownloadFullPdf = () => {
     const res = exportStoryDeckPdf({
       format: socialFormat,
@@ -166,7 +181,7 @@ export function WrappedOverviewView({
       stats,
       integrity,
       insights,
-      activeLine,
+      activeLine: insights.usageSummaryLine,
       hideCosts,
     });
     showExportNotice(`Saved ${res.pageCount}-page Story PDF`);
@@ -180,7 +195,7 @@ export function WrappedOverviewView({
       stats,
       integrity,
       insights,
-      activeLine,
+      activeLine: insights.usageSummaryLine,
       hideCosts,
     });
     showExportNotice(`Saved ${res.slideCount} PNG slides (.zip)`);
@@ -194,7 +209,7 @@ export function WrappedOverviewView({
       stats,
       integrity,
       insights,
-      activeLine,
+      activeLine: insights.usageSummaryLine,
       hideCosts,
     });
     showExportNotice(`Saved slide ${carouselSlide + 1} of 8 as PNG`);
@@ -208,7 +223,6 @@ export function WrappedOverviewView({
       cacheHitRatePct: integrity.cleanCacheHitRatePct,
       archetypeTitle: integrity.archetype.title,
       isCarousel: shareMode === 'carousel',
-      customLine: activeLine,
       builderGrade: insights.builderGrade,
     });
     try {
@@ -248,37 +262,56 @@ export function WrappedOverviewView({
       }
     }
     if (added > 0) {
-      setShowUploadBoxAgain(false);
-      setUploadNotice(`Loaded ${added.toLocaleString('en-US')} local sessions into your 2026 Wrapped.`);
+      setUploadNotice({
+        kind: 'success',
+        text: `Loaded ${added.toLocaleString('en-US')} local sessions.`,
+      });
     } else {
-      setUploadNotice('Could not parse that file — try my-2026-wrapped.json or open Advanced View.');
+      setUploadNotice({
+        kind: 'error',
+        text: 'Could not parse that file — try my-2026-wrapped.json or open Logs.',
+      });
     }
   };
 
   const activeSpec = SOCIAL_FORMATS.find((f) => f.id === socialFormat) ?? SOCIAL_FORMATS[1];
-  const isReadyMode = !isSampleData && !showUploadBoxAgain;
+  const activeEdition = PRINT_EDITIONS[edition];
 
   return (
-    <div className="bg-[#F7F5F0] text-[#171614]">
-      <section className="mx-auto max-w-6xl px-5 pt-8 pb-16 sm:px-8 lg:pt-11">
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
-          {/* LEFT 5 COLS: Ultra-Simple 2-Step Home Flow */}
-          <div className="lg:col-span-5">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-[#6B665E]">
-              2026 Year in Code · 100% Local on Your PC
-            </p>
+    <div className="bg-[#FAFAFA] text-[#111111]">
+      <section className="mx-auto max-w-6xl px-5 pt-10 pb-20 sm:px-8 lg:pt-14">
+        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-14">
+          {/* LEFT 5 COLS: Clean, unboxed minimal flow */}
+          <div className="lg:col-span-5 lg:pt-2">
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#737373]">
+              <span>2026 Year in Code</span>
+              <span aria-hidden="true">·</span>
+              <span>100% On-Device</span>
+            </div>
 
-            <h1 className="mt-2.5 font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[#171614] sm:text-[2.75rem]">
-              {isReadyMode
-                ? 'Your 2026 Wrapped is ready.'
-                : 'Turn your AI coding logs into art.'}
+            <h1 className="mt-3 text-4xl font-bold leading-[1.04] tracking-[-0.04em] text-[#111111] sm:text-[3rem]">
+              Your year in AI code.
             </h1>
 
-            <p className="mt-3 text-[15px] leading-relaxed text-[#57534E]">
-              {isReadyMode
+            <p className="mt-3.5 max-w-md text-[15px] leading-relaxed text-[#525252]">
+              {!isSampleData
                 ? insights.heroSentence
-                : 'Run one local command to scan your coding agents, drop the JSON file here, and download your card or 8-slide carousel.'}
+                : 'Scan your local coding agents in one line, drop the generated JSON here, and export your 2026 Wrapped.'}
             </p>
+
+            {/* Supported IDE icon strip */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-[#525252]" aria-label="Supported AI coding agents">
+              {SCANNABLE_AGENTS.map((agent) => (
+                <span
+                  key={agent.id}
+                  title={agent.shortName}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#404040]"
+                >
+                  <AgentIcon agent={agent.id} className="h-3 w-3 text-[#111111]" />
+                  <span>{agent.shortName}</span>
+                </span>
+              ))}
+            </div>
 
             <input
               ref={fileInputRef}
@@ -292,81 +325,72 @@ export function WrappedOverviewView({
               }}
             />
 
-            {/* STEP 1: Simple Terminal + Upload Card (collapses cleanly after upload) */}
-            {isReadyMode ? (
-              <div className="mt-6 rounded-2xl border border-[#C7E6D5] bg-[#EFFAF3] p-4 sm:p-5">
+            {/* STEP 1 & 2: Always-visible CLI Scanner + Dropzone */}
+            <div className="mt-8 space-y-4">
+              {/* 1. Terminal Command */}
+              <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-[#124734]">
-                    LOCAL JSON LOADED · {stats.agents.length} IDEs
+                  <span className="text-xs font-medium text-[#525252]">
+                    1. Scan locally in your terminal
                   </span>
-                  <div className="flex shrink-0 items-center gap-3 text-xs whitespace-nowrap">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="inline-flex rounded-md bg-[#EFEFEF] p-0.5 text-[11px]"
+                      role="group"
+                      aria-label="Choose CLI runner"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setCmdSource('npx')}
+                        className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
+                          cmdSource === 'npx'
+                            ? 'bg-white text-[#111111] shadow-xs'
+                            : 'text-[#737373] hover:text-[#111111]'
+                        }`}
+                      >
+                        npx
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCmdSource('github')}
+                        className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
+                          cmdSource === 'github'
+                            ? 'bg-white text-[#111111] shadow-xs'
+                            : 'text-[#737373] hover:text-[#111111]'
+                        }`}
+                      >
+                        GitHub
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="font-semibold text-[#124734] underline underline-offset-4 hover:text-[#0B2E22] whitespace-nowrap"
+                      onClick={() => setShowCmdOptions((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737373] hover:text-[#111111]"
                     >
-                      Replace JSON
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowUploadBoxAgain(true)}
-                      className="text-[#4B6B5C] underline underline-offset-4 hover:text-[#124734] whitespace-nowrap"
-                    >
-                      Command
+                      <span>Filter</span>
+                      {showCmdOptions ? (
+                        <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                      )}
                     </button>
                   </div>
                 </div>
 
-                {/* Detected IDE chips with icons */}
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {stats.agents.slice(0, 5).map((ag) => (
-                    <span
-                      key={ag.agent}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7E6D5] bg-white px-2.5 py-1 text-xs font-semibold text-[#171614]"
-                    >
-                      <AgentIcon agent={ag.agent} className="h-3.5 w-3.5 text-[#1841C4]" />
-                      <span>{ag.label}</span>
-                      <span className="font-mono text-[11px] text-[#6B665E]">
-                        {Math.round(ag.sharePct)}%
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="mt-6 rounded-2xl border border-[#E2DDD4] bg-white p-5">
-                {/* Step 1: One-line npx command */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#171614]">
-                    1. Run this in your terminal
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowCmdOptions((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B665E] hover:text-[#171614]"
-                  >
-                    <span>Filter IDEs</span>
-                    {showCmdOptions ? (
-                      <ChevronUp className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-
-                <div className="mt-2.5 flex items-center justify-between gap-3 rounded-xl bg-[#1C1B19] px-3.5 py-3 text-[#F7F5F0]">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Terminal className="h-3.5 w-3.5 shrink-0 text-[#F5B82E]" aria-hidden="true" />
+                <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-[#111111] px-3.5 py-2.5 text-[#FAFAFA]">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Terminal className="h-3.5 w-3.5 shrink-0 text-[#A3A3A3]" aria-hidden="true" />
                     <code className="truncate font-mono text-[13px]">{tailoredCommand}</code>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleCopyCommand()}
-                    className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#F5B82E] px-3 py-1 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#E5A71D] whitespace-nowrap"
+                    className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-semibold text-[#111111] transition-colors hover:bg-[#E5E5E5] whitespace-nowrap"
                   >
                     {copiedCmd ? (
                       <>
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Check className="h-3.5 w-3.5 text-[#126E4D]" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
@@ -378,182 +402,151 @@ export function WrappedOverviewView({
                   </button>
                 </div>
 
-                {/* Collapsible IDE & privacy options (hidden by default to stay ultra-clean) */}
                 {showCmdOptions && (
-                  <div className="mt-3 rounded-xl bg-[#FAF8F4] p-3 border border-[#EAE5DC]">
-                    <div className="flex flex-wrap gap-1.5">
-                      {SCANNABLE_AGENTS.map((agent) => {
-                        const active = selectedAgents.includes(agent.id);
-                        return (
-                          <button
-                            key={agent.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => toggleAgent(agent.id)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                              active
-                                ? 'bg-[#171614] text-white'
-                                : 'bg-white text-[#57534E] border border-[#E2DDD4] hover:text-[#171614]'
-                            }`}
-                          >
-                            <AgentIcon agent={agent.id} className="h-3 w-3" />
-                            <span>{agent.shortName}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B665E]">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={hideCosts}
-                          onChange={onToggleHideCosts}
-                          className="h-3.5 w-3.5 accent-[#1841C4]"
-                        />
-                        <span>Hide spend (--no-cost)</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setCmdSource(cmdSource === 'npx' ? 'github' : 'npx')}
-                        className="underline underline-offset-2 hover:text-[#171614]"
-                      >
-                        {cmdSource === 'npx' ? 'Use GitHub direct' : 'Use npx'}
-                      </button>
-                    </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl border border-[#E5E5E5] bg-white p-2.5">
+                    {SCANNABLE_AGENTS.map((agent) => {
+                      const active = selectedAgents.includes(agent.id);
+                      return (
+                        <button
+                          key={agent.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleAgent(agent.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#111111] text-white'
+                              : 'border border-[#E5E5E5] bg-[#FAFAFA] text-[#525252] hover:text-[#111111]'
+                          }`}
+                        >
+                          <AgentIcon agent={agent.id} className="h-3 w-3" />
+                          <span>{agent.shortName}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
-
-                {/* Step 2: Direct JSON upload dropzone */}
-                <div className="mt-4">
-                  <span className="text-xs font-semibold text-[#171614]">
-                    2. Upload your generated JSON here
-                  </span>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragActive(true);
-                    }}
-                    onDragLeave={() => setDragActive(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragActive(false);
-                      void handleQuickFileUpload(e.dataTransfer.files);
-                    }}
-                    className={`mt-2 flex items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3.5 transition-colors ${
-                      dragActive
-                        ? 'border-[#1841C4] bg-[#EEF2FF]'
-                        : 'border-[#CFCAC0] bg-[#FAF8F4]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#171614]">
-                        Drop <span className="font-mono">my-2026-wrapped.json</span>
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#6B665E]">
-                        Previewing John Doe&apos;s demo data · Upload yours to replace it
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#1841C4] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
-                    >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Upload JSON</span>
-                    </button>
-                  </div>
-                </div>
-
-                {!isSampleData && (
-                  <button
-                    type="button"
-                    onClick={() => setShowUploadBoxAgain(false)}
-                    className="mt-3 text-[11px] font-medium text-[#6B665E] underline underline-offset-4 hover:text-[#171614]"
-                  >
-                    Hide command box
-                  </button>
-                )}
-
-                {uploadNotice && (
-                  <p className="mt-2.5 text-xs font-medium text-[#126E4D]" role="status">
-                    {uploadNotice}
-                  </p>
                 )}
               </div>
-            )}
 
-            {/* PERSONALIZE CARD: Builder Grade + Name/Handle + Meme / Custom Line */}
-            <div className="mt-4 rounded-2xl border border-[#E2DDD4] bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* 2. Dropzone */}
+              <div>
+                <span className="text-xs font-medium text-[#525252]">
+                  2. Drop your generated JSON
+                </span>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Drop or select your my-2026-wrapped.json file"
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    void handleQuickFileUpload(e.dataTransfer.files);
+                  }}
+                  className={`mt-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 transition-colors ${
+                    dragActive
+                      ? 'border-[#1841C4] bg-[#EEF2FF]'
+                      : 'border-[#D4D4D4] bg-white hover:border-[#111111]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#111111]">
+                      Drop <span className="font-mono">my-2026-wrapped.json</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#737373]">
+                      JSON, JSONL, or CSV · stays in your browser
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-[#1841C4] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Upload</span>
+                  </button>
+                </div>
+              </div>
+
+              {!isSampleData && (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D1FAE5] bg-[#F0FDF4] px-3.5 py-2.5 text-xs text-[#166534]"
+                  role="status"
+                >
+                  <span className="font-mono text-[11px] font-semibold">
+                    LOCAL DATA LOADED · {stats.agents.length} IDEs
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onStartStory}
+                    className="inline-flex items-center gap-1 font-semibold text-[#1841C4] hover:text-[#13349F]"
+                  >
+                    <span>Play Story</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {uploadNotice && (
+                <p
+                  className={`text-xs font-medium ${
+                    uploadNotice.kind === 'success' ? 'text-[#126E4D]' : 'text-[#C82315]'
+                  }`}
+                  role="status"
+                >
+                  {uploadNotice.text}
+                </p>
+              )}
+            </div>
+
+            {/* Minimal Identity & Privacy Strip (No custom sentence box) */}
+            <div className="mt-8 border-t border-[#EAEAEA] pt-6">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-[#171614] px-2 py-0.5 font-mono text-[11px] font-bold text-[#F5B82E]">
+                  <span className="rounded bg-[#111111] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                     GRADE {insights.builderGrade}
                   </span>
-                  <span className="text-xs font-semibold text-[#171614]">
+                  <span className="text-xs font-medium text-[#525252]">
                     {insights.gradeLabel}
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-[#6B665E]">
-                  {isSampleData ? 'DEMO DATA · JOHN DOE' : 'YOUR UPLOADED DATA'}
-                </span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#525252]">
+                  <input
+                    type="checkbox"
+                    checked={hideCosts}
+                    onChange={onToggleHideCosts}
+                    className="h-3.5 w-3.5 accent-[#1841C4]"
+                  />
+                  <span>Hide $ spend</span>
+                </label>
               </div>
 
-              {/* Meme / Custom Quote Line Editor */}
-              <div className="mt-4">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="poster-quip-input" className="text-[11px] font-semibold text-[#57534E]">
-                    Poster Line / Meme Quip (auto-generated or write yours)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomLine('');
-                        setMemeIndex((i) => (i + 1) % insights.memeLines.length);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#F2EFE9] px-2 py-1 text-[11px] font-semibold text-[#171614] transition-colors hover:bg-[#E6E1D7]"
-                    >
-                      <Shuffle className="h-3 w-3" aria-hidden="true" />
-                      <span>Shuffle</span>
-                    </button>
-                    {customLine.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setCustomLine('')}
-                        title="Reset to auto-generated line"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B665E] hover:text-[#171614]"
-                      >
-                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                        <span>Reset</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  id="poster-quip-input"
-                  type="text"
-                  maxLength={120}
-                  value={customLine}
-                  onChange={(e) => setCustomLine(e.target.value)}
-                  placeholder={activeMemeLine}
-                  className="mt-1.5 w-full rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-3 py-2 text-xs text-[#171614] placeholder:text-[#57534E] focus:border-[#1841C4] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              {/* Name & Handle */}
               <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="text-[11px] font-medium text-[#6B665E]">Display Name</span>
+                  <span className="text-[11px] font-medium text-[#737373]">Name</span>
                   <input
                     type="text"
                     value={profile.fullName}
                     onChange={(e) => onUpdateProfile({ ...profile, fullName: e.target.value })}
                     placeholder="John Doe"
-                    className="mt-1 w-full rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-3 py-2 text-xs text-[#171614] focus:border-[#1841C4] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs text-[#111111] focus:border-[#111111]"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-medium text-[#6B665E]">@Handle</span>
+                  <span className="text-[11px] font-medium text-[#737373]">@Handle</span>
                   <input
                     type="text"
                     value={profile.handle}
@@ -561,19 +554,12 @@ export function WrappedOverviewView({
                       onUpdateProfile({ ...profile, handle: e.target.value.replace(/^@/, '') })
                     }
                     placeholder="johndoe"
-                    className="mt-1 w-full rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-3 py-2 font-mono text-xs text-[#171614] focus:border-[#1841C4] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 font-mono text-xs text-[#111111] focus:border-[#111111]"
                   />
                 </label>
               </div>
 
-              {!isSampleData && profile.fullName.trim() === 'John Doe' && (
-                <p className="mt-2 text-[11px] font-medium text-[#1841C4]">
-                  Tip: Replace &ldquo;John Doe&rdquo; above with your own name and @handle before downloading.
-                </p>
-              )}
-
-              {/* Quiet next-step actions: Fullscreen Story + Gated Advanced View */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFECE5] pt-3.5">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={onStartStory}
@@ -587,22 +573,22 @@ export function WrappedOverviewView({
                 <button
                   type="button"
                   onClick={onGoToImport}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B665E] hover:text-[#171614]"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#737373] hover:text-[#111111]"
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Advanced View (Charts &amp; Logs)</span>
+                  <span>Logs &amp; Charts</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* RIGHT 7 COLS: Unified Poster & 8-Slide Carousel Studio */}
+          {/* RIGHT 7 COLS: Minimal Gallery Wrapped Stage */}
           <div className="lg:col-span-7">
-            <div className="rounded-2xl border border-[#E2DDD4] bg-white p-5 sm:p-6">
-              {/* Row 1: Single Card vs 8-Slide Carousel + Print Edition Swatches (shared by BOTH!) */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Compact single-surface studio toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <div
-                  className="inline-flex rounded-xl bg-[#F2EFE9] p-1"
+                  className="inline-flex rounded-lg bg-[#EFEFEF] p-0.5"
                   role="tablist"
                   aria-label="Choose single card or full story carousel"
                 >
@@ -611,31 +597,59 @@ export function WrappedOverviewView({
                     role="tab"
                     aria-selected={shareMode === 'single'}
                     onClick={() => setShareMode('single')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                       shareMode === 'single'
-                        ? 'bg-[#171614] text-white shadow-xs'
-                        : 'text-[#6B665E] hover:text-[#171614]'
+                        ? 'bg-[#111111] text-white'
+                        : 'text-[#525252] hover:text-[#111111]'
                     }`}
                   >
-                    Single Card
+                    Card
                   </button>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={shareMode === 'carousel'}
                     onClick={() => setShareMode('carousel')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                       shareMode === 'carousel'
-                        ? 'bg-[#171614] text-white shadow-xs'
-                        : 'text-[#6B665E] hover:text-[#171614]'
+                        ? 'bg-[#111111] text-white'
+                        : 'text-[#525252] hover:text-[#111111]'
                     }`}
                   >
-                    8-Slide Carousel / PDF
+                    8-Slide Deck
                   </button>
                 </div>
 
-                {/* Print edition swatches style BOTH Single Card and all 8 Carousel Slides */}
-                <div className="flex items-center gap-2" aria-label="Choose print edition theme">
+                <div
+                  className="inline-flex rounded-lg bg-[#EFEFEF] p-0.5"
+                  role="tablist"
+                  aria-label="Choose social media card size"
+                >
+                  {SOCIAL_FORMATS.map((fmt) => (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={socialFormat === fmt.id}
+                      onClick={() => setSocialFormat(fmt.id)}
+                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                        socialFormat === fmt.id
+                          ? 'bg-white text-[#111111] shadow-xs'
+                          : 'text-[#525252] hover:text-[#111111]'
+                      }`}
+                    >
+                      {fmt.id === 'tiktok' ? '9:16' : fmt.id === 'linkedin' ? '4:5' : '16:9'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Print edition swatches + Fullscreen icon */}
+              <div className="flex items-center gap-2.5">
+                <span className="hidden font-mono text-[11px] text-[#737373] sm:inline">
+                  {activeEdition.label}
+                </span>
+                <div className="flex items-center gap-1.5" aria-label="Choose print edition theme">
                   {(Object.keys(PRINT_EDITIONS) as PrintEditionId[]).map((id) => {
                     const ed = PRINT_EDITIONS[id];
                     const selected = edition === id;
@@ -647,104 +661,122 @@ export function WrappedOverviewView({
                         title={ed.label}
                         aria-label={`${ed.label} print edition`}
                         aria-pressed={selected}
-                        className={`h-6 w-6 rounded-full border transition-transform ${
+                        className={`h-5 w-5 rounded-full border transition-transform ${
                           selected
-                            ? 'scale-110 ring-2 ring-[#171614] ring-offset-2'
-                            : 'border-[#CFCAC0] hover:scale-105'
+                            ? 'scale-110 ring-2 ring-[#111111] ring-offset-2'
+                            : 'border-[#D4D4D4] hover:scale-105'
                         }`}
                         style={{ backgroundColor: ed.swatch }}
                       />
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Row 2: Platform aspect-ratio selector */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <div
-                  className="inline-flex rounded-xl bg-[#F2EFE9] p-1"
-                  role="tablist"
-                  aria-label="Choose social media card size"
+                <button
+                  type="button"
+                  onClick={onStartStory}
+                  title="Open fullscreen 8-slide story"
+                  aria-label="Open fullscreen 8-slide story"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E5E5] bg-white text-[#525252] transition-colors hover:bg-[#F5F5F5] hover:text-[#111111]"
                 >
-                  {SOCIAL_FORMATS.map((fmt) => (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={socialFormat === fmt.id}
-                      onClick={() => setSocialFormat(fmt.id)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                        socialFormat === fmt.id
-                          ? 'bg-white text-[#171614] shadow-xs'
-                          : 'text-[#6B665E] hover:text-[#171614]'
-                      }`}
-                    >
-                      {fmt.shortLabel}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono text-[11px] text-[#6B665E]">
-                  {activeSpec.ratioLabel}
-                </span>
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </div>
+            </div>
 
-              {/* Live Preview Canvas */}
-              <div className="mt-4 flex min-h-[420px] items-center justify-center rounded-xl bg-[#F4F1EA] p-4 sm:p-6">
-                {shareMode === 'single' ? (
-                  <SocialPosterCard
-                    format={socialFormat}
-                    edition={edition}
-                    profile={profile}
-                    stats={stats}
-                    activeDays={integrity.deduplicatedActiveDays}
-                    cacheHitRatePct={integrity.cleanCacheHitRatePct}
-                    archetypeTitle={integrity.archetype.title}
-                    insights={insights}
-                    activeLine={activeLine}
-                  />
-                ) : (
-                  <StoryCarouselPreview
-                    format={socialFormat}
-                    edition={edition}
-                    profile={profile}
-                    stats={stats}
-                    integrity={integrity}
-                    insights={insights}
-                    activeLine={activeLine}
-                    hideCosts={hideCosts}
-                    activeSlide={carouselSlide}
-                    onSlideChange={setCarouselSlide}
-                  />
-                )}
-              </div>
-
-              {/* Export Actions */}
+            {/* Clean Gallery Stage */}
+            <div className="aw-preview-stage mt-3.5 flex min-h-[440px] items-center justify-center rounded-2xl border border-[#E5E5E5] p-5 sm:p-8">
               {shareMode === 'single' ? (
-                <div className="mt-5 space-y-2.5">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={handleDownloadPoster}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#171614] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#2F2D29] whitespace-nowrap"
-                    >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Download {activeSpec.shortLabel} PNG</span>
-                    </button>
+                <SocialPosterCard
+                  format={socialFormat}
+                  edition={edition}
+                  profile={profile}
+                  stats={stats}
+                  activeDays={integrity.deduplicatedActiveDays}
+                  cacheHitRatePct={integrity.cleanCacheHitRatePct}
+                  archetypeTitle={integrity.archetype.title}
+                  insights={insights}
+                  activeLine={insights.usageSummaryLine}
+                />
+              ) : (
+                <StoryCarouselPreview
+                  format={socialFormat}
+                  edition={edition}
+                  profile={profile}
+                  stats={stats}
+                  integrity={integrity}
+                  insights={insights}
+                  activeLine={insights.usageSummaryLine}
+                  hideCosts={hideCosts}
+                  activeSlide={carouselSlide}
+                  onSlideChange={setCarouselSlide}
+                />
+              )}
+            </div>
 
-                    <button
-                      type="button"
-                      onClick={handleDownloadFullPdf}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1841C4] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
-                    >
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Full 8-Slide Story PDF</span>
-                    </button>
-                  </div>
+            {/* Clean Export Row */}
+            {shareMode === 'single' ? (
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={handleDownloadPoster}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#111111] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{activeSpec.shortLabel} PNG</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadCardPdf}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1841C4] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Card PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCaption()}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E5E5] bg-white px-4 py-2.5 text-xs font-semibold text-[#111111] transition-colors hover:bg-[#F5F5F5] whitespace-nowrap"
+                >
+                  {copiedCaption ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#126E4D]" aria-hidden="true" />
+                      <span>Caption Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copy Caption</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={handleDownloadFullPdf}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1841C4] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
+                  >
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>8-Slide PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadCarouselZip}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#111111] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+                  >
+                    <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>PNG Pack (.zip)</span>
+                  </button>
 
                   <button
                     type="button"
                     onClick={() => void handleCopyCaption()}
-                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E5E5] bg-white px-4 py-2.5 text-xs font-semibold text-[#111111] transition-colors hover:bg-[#F5F5F5] whitespace-nowrap"
                   >
                     {copiedCaption ? (
                       <>
@@ -754,70 +786,68 @@ export function WrappedOverviewView({
                     ) : (
                       <>
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Copy {activeSpec.label} Caption</span>
+                        <span>Copy Caption</span>
                       </>
                     )}
                   </button>
                 </div>
-              ) : (
-                <div className="mt-5 space-y-2.5">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={handleDownloadFullPdf}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1841C4] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#13349F] whitespace-nowrap"
-                    >
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Download Full Story PDF</span>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={handleDownloadCarouselZip}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#171614] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#2F2D29] whitespace-nowrap"
-                    >
-                      <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Carousel PNG Pack (.zip)</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={handleDownloadCurrentSlidePng}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-3.5 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
-                    >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Save Slide {carouselSlide + 1} PNG</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyCaption()}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#DCD7CE] bg-[#FAF9F6] px-3.5 py-2 text-xs font-semibold text-[#171614] transition-colors hover:bg-[#EFECE5] whitespace-nowrap"
-                    >
-                      {copiedCaption ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-[#126E4D]" aria-hidden="true" />
-                          <span>Caption Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Copy Carousel Caption</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                <div className="flex items-center justify-between px-1 text-[11px] text-[#737373]">
+                  <span>{activeSpec.label} ({activeSpec.ratioLabel})</span>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCurrentSlidePng}
+                    className="font-medium text-[#525252] underline underline-offset-4 hover:text-[#111111]"
+                  >
+                    Save Slide {carouselSlide + 1} PNG only
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
 
-              {exportNotice && (
-                <p className="mt-2.5 text-center font-mono text-xs text-[#126E4D]" role="status">
-                  {exportNotice}
-                </p>
-              )}
-            </div>
+            {/* Quiet single-line demo switcher below stage */}
+            {isSampleData && (
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#737373]">
+                <span>Previewing sample data</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoPreset('multi-agent');
+                      onLoadDemoPreset('multi-agent');
+                    }}
+                    className={`underline-offset-4 ${
+                      demoPreset === 'multi-agent'
+                        ? 'font-semibold text-[#111111] underline'
+                        : 'hover:text-[#111111]'
+                    }`}
+                  >
+                    5-Agent
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoPreset('antigravity-codex');
+                      onLoadDemoPreset('antigravity-codex');
+                    }}
+                    className={`underline-offset-4 ${
+                      demoPreset === 'antigravity-codex'
+                        ? 'font-semibold text-[#111111] underline'
+                        : 'hover:text-[#111111]'
+                    }`}
+                  >
+                    Antigravity + Codex
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {exportNotice && (
+              <p className="mt-2.5 text-center font-mono text-xs text-[#126E4D]" role="status">
+                {exportNotice}
+              </p>
+            )}
           </div>
         </div>
       </section>

@@ -3,15 +3,15 @@ name: ai-agents-wrapped
 description: >-
   Runs a 100% local, read-only scan of your 2026 AI coding agent telemetry
   (Claude Code, OpenAI Codex CLI, Google Antigravity, Cursor) and opens your
-  interactive AgentPass 2026 Wrapped story on 127.0.0.1 without uploading any
+  interactive AgentWrapped 2026 story on 127.0.0.1 without uploading any
   prompts, source code, or secrets.
 ---
 
-# AgentWrapped (`AgentPass 2026`) — Local AI Agents Wrapped Skill
+# AgentWrapped 2026 — Local AI Agents Wrapped Skill
 
 Repository: https://github.com/abdullahsajid0/AgentWrapped
 
-When the user asks to generate their **2026 AI Agents Wrapped** or **AgentPass 2026**:
+When the user asks to generate their **2026 AI Agents Wrapped** or **AgentWrapped 2026**:
 
 1. **Strict Privacy Boundary**: Never read, print, summarize, or upload raw user prompts, assistant messages, API keys, or source diffs. Only invoke the read-only local scanner.
 2. **Run the Zero-Upload 1-Line Local Scanner**:

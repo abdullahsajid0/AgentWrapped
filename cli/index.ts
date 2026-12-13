@@ -130,7 +130,8 @@ function toSessionRecord(ev: CanonicalUsageEvent, idx: number): SessionRecord {
     agent: ev.agent,
     model: ev.model,
     timestamp: new Date(ev.timestampMs).toISOString(),
-    inputTokens: ev.freshInputTokens + ev.cacheReadTokens,
+    // Total input tokens = fresh input + cache read + cache creation (matches Anthropic / ccusage accounting)
+    inputTokens: ev.freshInputTokens + ev.cacheReadTokens + ev.cacheCreateTokens,
     outputTokens: ev.outputTokens,
     cacheCreationTokens: ev.cacheCreateTokens,
     cachedTokens: ev.cacheReadTokens,
@@ -174,13 +175,13 @@ function renderFallbackLocalPage(opts: {
   records: SessionRecord[];
 }): string {
   const totalTokens = opts.records.reduce(
-    (sum, r) => sum + r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens,
+    (sum, r) => sum + r.inputTokens + r.outputTokens,
     0
   );
   const byAgent = new Map<string, number>();
   const activeDays = new Set<string>();
   for (const r of opts.records) {
-    const t = r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens;
+    const t = r.inputTokens + r.outputTokens;
     byAgent.set(r.agent, (byAgent.get(r.agent) ?? 0) + t);
     activeDays.add(r.timestamp.slice(0, 10));
   }
@@ -219,7 +220,7 @@ function renderFallbackLocalPage(opts: {
   <main class="wrap">
     <div class="kicker">AgentWrapped ${opts.year} · 127.0.0.1 Loopback Only · Zero Cloud Upload</div>
     <h1>${escapeHtml(formatCompact(totalTokens))} tokens</h1>
-    <p>Sanitized local telemetry saved to <code>${escapeHtml(opts.savedPath)}</code>. Drop this JSON file into AgentPass 2026 (<strong>Add Data</strong>) to unlock your full 8-slide Wrapped and Developer Passport.</p>
+    <p>Sanitized local telemetry saved to <code>${escapeHtml(opts.savedPath)}</code>. Drop this JSON file into AgentWrapped 2026 (<strong>Upload JSON</strong>) to unlock your full 8-slide Wrapped and shareable posters.</p>
     <div class="grid">
       <div class="stat"><span>Turns Scanned</span><strong>${opts.records.length.toLocaleString('en-US')}</strong></div>
       <div class="stat"><span>Active Days</span><strong>${activeDays.size}</strong></div>
@@ -337,7 +338,7 @@ async function run(): Promise<void> {
   console.log(`\nSaved sanitized ${flags.year} dataset (${records.length} turns) -> ${savedPath}`);
 
   if (flags.htmlOut || !flags.openBrowser) {
-    console.log('Drop this file into AgentPass 2026 (Add Data) to open your interactive Wrapped.\n');
+    console.log('Drop this file into AgentWrapped 2026 (Upload JSON) to open your interactive Wrapped.\n');
     return;
   }
 
