@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AGENT_CATALOG,
-  type AgentId,
   type AggregatedStats,
+  type AgentId,
   type HolderProfile,
   type SessionRecord,
 } from '../../../core/models/domain';
@@ -14,25 +14,22 @@ import {
   formatCompactTokens,
   formatCurrencyUsd,
   formatExactNumber,
-  formatShortDate,
+  formatPercent,
 } from '../../../core/utils/formatters';
+import {
+  TokenSignatureSculpture,
+  VelocityHorizonRibbon,
+  WRAPPED_AGENT_PALETTE,
+} from '../../../core/ui/GenerativeSignature';
 import { CompareWrapsView, type PublicWrapSnapshot } from './CompareWrapsView';
 import {
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Check,
   Pause,
   Play,
-  Download,
-  BookOpen,
-  Eye,
-  EyeOff,
-  ShieldCheck,
-  Share2,
   Trash2,
-  Check,
-  Copy,
-  GitCompare,
-  Terminal,
 } from 'lucide-react';
 
 interface WrappedStoryViewProps {
@@ -41,13 +38,24 @@ interface WrappedStoryViewProps {
   records: readonly SessionRecord[];
   hideCosts: boolean;
   onToggleHideCosts: () => void;
-  onOpenPassport: () => void;
+  onOpenOverview: () => void;
   onOpenExport: () => void;
   onGoToImport: () => void;
   initialCompareSlug?: string | null;
 }
 
-interface PublishedState {
+const SLIDE_META = [
+  { id: 'scale', label: '01 · Scale', accent: '#FF5526' },
+  { id: 'roster', label: '02 · Roster', accent: '#3B82F6' },
+  { id: 'heatmap', label: '03 · 365 Days', accent: '#10B981' },
+  { id: 'circadian', label: '04 · Rhythm', accent: '#F59E0B' },
+  { id: 'models', label: '05 · Models', accent: '#A855F7' },
+  { id: 'tools', label: '06 · Tool DNA', accent: '#14B8A6' },
+  { id: 'archetype', label: '07 · Archetype', accent: '#FF5526' },
+  { id: 'receipt', label: '08 · Receipt & Share', accent: '#3B82F6' },
+] as const;
+
+interface PublishedResult {
   slug: string;
   shareUrl: string;
   ogImagePath: string;
@@ -55,16 +63,49 @@ interface PublishedState {
   payloadBytes: number;
 }
 
-const SLIDE_TITLES = [
-  '01. Scale',
-  '02. Polyglot Roster',
-  '03. 365-Day Heatmap',
-  '04. Circadian Rhythm',
-  '05. Models & Cache',
-  '06. Tool DNA',
-  '07. Archetype',
-  '08. Honest Receipt & Share',
-] as const;
+function build365DayCells(
+  records: readonly SessionRecord[],
+  filterAgent: AgentId | 'all'
+): Array<{ date: string; tokens: number; level: 0 | 1 | 2 | 3 | 4 }> {
+  const byDate = new Map<string, number>();
+  for (const r of records) {
+    if (filterAgent !== 'all' && r.agent !== filterAgent) continue;
+    const key = r.timestamp.slice(0, 10);
+    const total = r.inputTokens + r.outputTokens + (r.cacheCreationTokens ?? 0) + r.reasoningTokens;
+    byDate.set(key, (byDate.get(key) ?? 0) + total);
+  }
+
+  const values = Array.from(byDate.values()).sort((a, b) => a - b);
+  const p25 = values[Math.floor(values.length * 0.25)] ?? 1;
+  const p50 = values[Math.floor(values.length * 0.5)] ?? 2;
+  const p75 = values[Math.floor(values.length * 0.75)] ?? 3;
+
+  const cells: Array<{ date: string; tokens: number; level: 0 | 1 | 2 | 3 | 4 }> = [];
+  const start = new Date(Date.UTC(2026, 0, 1));
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(start.getTime() + i * 86_400_000);
+    const iso = d.toISOString().slice(0, 10);
+    const tok = byDate.get(iso) ?? 0;
+    let level: 0 | 1 | 2 | 3 | 4 = 0;
+    if (tok > 0) {
+      if (tok <= p25) level = 1;
+      else if (tok <= p50) level = 2;
+      else if (tok <= p75) level = 3;
+      else level = 4;
+    }
+    cells.push({ date: iso, tokens: tok, level });
+  }
+  return cells;
+}
+
+function formatDateShort(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 
 export function WrappedStoryView({
   profile,
@@ -72,79 +113,69 @@ export function WrappedStoryView({
   records,
   hideCosts,
   onToggleHideCosts,
-  onOpenPassport,
+  onOpenOverview,
   onOpenExport,
   onGoToImport,
-  initialCompareSlug,
+  initialCompareSlug = null,
 }: WrappedStoryViewProps) {
   const [slideIndex, setSlideIndex] = useState(0);
-  const [autoPlay, setAutoPlay] = useState(false);
-  const [hoverPaused, setHoverPaused] = useState(false);
-  const [selectedRosterAgent, setSelectedRosterAgent] = useState<AgentId | null>(null);
-  const [heatmapAgentFilter, setHeatmapAgentFilter] = useState<'all' | AgentId>('all');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [heatmapAgent, setHeatmapAgent] = useState<AgentId | 'all'>('all');
   const [redactProjects, setRedactProjects] = useState(true);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
+
+  const [published, setPublished] = useState<PublishedResult | null>(null);
   const [publishBusy, setPublishBusy] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
-  const [published, setPublished] = useState<PublishedState | null>(null);
-  const [copiedShareUrl, setCopiedShareUrl] = useState(false);
-  const [compareMode, setCompareMode] = useState<boolean>(Boolean(initialCompareSlug));
-  const [compareSlug, setCompareSlug] = useState<string>(initialCompareSlug || 'peer26a');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [revoking, setRevoking] = useState(false);
 
-  const pointerStartX = useRef<number | null>(null);
-  const totalSlides = SLIDE_TITLES.length;
+  const [compareMode, setCompareMode] = useState(Boolean(initialCompareSlug));
+  const [comparePeerSlug, setComparePeerSlug] = useState(initialCompareSlug || 'peer26a');
+
+  const touchStartX = useRef<number | null>(null);
+
+  const prefersReducedMotion = useMemo(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }, []);
 
   const integrity = useMemo(
     () => buildIntegrityReport(records, stats.longestStreakDays),
     [records, stats.longestStreakDays]
   );
 
-  // Respect prefers-reduced-motion & keyboard focus accessibility rules
-  useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced && autoPlay) {
-      setAutoPlay(false);
-      return;
+  const totalDaySessions = integrity.weekdaySessions + integrity.weekendSessions;
+  const weekdaySharePct =
+    totalDaySessions > 0 ? (integrity.weekdaySessions / totalDaySessions) * 100 : 0;
+  const weekendSharePct =
+    totalDaySessions > 0 ? (integrity.weekendSessions / totalDaySessions) * 100 : 0;
+
+  const heatmapCells = useMemo(
+    () => build365DayCells(records, heatmapAgent),
+    [records, heatmapAgent]
+  );
+
+  const heatmapActiveDays = useMemo(
+    () => heatmapCells.filter((c) => c.tokens > 0).length,
+    [heatmapCells]
+  );
+
+  const heatmapPeakCell = useMemo(() => {
+    let best = heatmapCells[0];
+    for (const c of heatmapCells) {
+      if (c.tokens > (best?.tokens ?? 0)) best = c;
     }
-    if (!autoPlay || hoverPaused) return;
-    const timer = window.setInterval(() => {
-      setSlideIndex((prev) => (prev + 1 < totalSlides ? prev + 1 : 0));
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, [autoPlay, hoverPaused, totalSlides]);
+    return best && best.tokens > 0 ? best : null;
+  }, [heatmapCells]);
 
-  // Keyboard navigation: Left/Right arrows + Space to toggle autoplay
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (compareMode) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setAutoPlay(false);
-        setSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setAutoPlay(false);
-        setSlideIndex((prev) => Math.max(0, prev - 1));
-      } else if (e.key === ' ' && tag !== 'BUTTON') {
-        e.preventDefault();
-        setAutoPlay((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [compareMode, totalSlides]);
-
-  // Build compact ~1 KB redacted snapshot for Opt-In Publish & Compare Mode
-  const publishSnapshot: PublicWrapSnapshot = useMemo(
-    () => ({
+  const publishSnapshot = useMemo<PublicWrapSnapshot>(() => {
+    return {
       v: 1,
       year: 2026,
-      handle: profile.handle,
-      fullName: profile.fullName,
+      handle: profile.handle || 'builder',
+      fullName: profile.fullName || '2026 Builder',
       archetypeTitle: integrity.archetype.title,
       archetypeReason: integrity.archetype.triggerReason,
       totalTokens: stats.totalTokens,
@@ -156,17 +187,17 @@ export function WrappedStoryView({
       hideCosts,
       apiEquivalentUsd: hideCosts ? undefined : Number(integrity.totalApiEquivalentUsd.toFixed(2)),
       cacheSavingsUsd: hideCosts ? undefined : Number(integrity.totalCacheSavingsUsd.toFixed(2)),
-      topAgents: stats.agents.slice(0, 5).map((a) => ({
+      topAgents: stats.agents.slice(0, 6).map((a) => ({
         id: a.agent,
-        label: AGENT_CATALOG[a.agent].label,
+        label: a.label,
         sharePct: Number(a.sharePct.toFixed(1)),
         tokens: a.totalTokens,
       })),
-      topModels: stats.models.slice(0, 4).map((m) => ({
+      topModels: stats.models.slice(0, 5).map((m) => ({
         name: cleanModelDisplayName(m.model),
         tokens: m.totalTokens,
       })),
-      topTools: integrity.toolDna.slice(0, 5).map((t) => ({
+      topTools: integrity.toolDna.slice(0, 6).map((t) => ({
         name: t.name,
         count: t.count,
       })),
@@ -175,74 +206,53 @@ export function WrappedStoryView({
         days: c.coverageDays,
         quality: c.tokenQuality,
       })),
-    }),
-    [profile, stats, integrity, hideCosts]
+    };
+  }, [profile, integrity, stats, hideCosts]);
+
+  const payloadByteSize = useMemo(
+    () => new TextEncoder().encode(JSON.stringify(publishSnapshot)).length,
+    [publishSnapshot]
   );
 
-  // Build 365-day calendar grid filtered by selected agent (Slide 3)
-  const heatmapDays = useMemo(() => {
-    const byDate = new Map<string, number>();
-    for (const r of records) {
-      if (heatmapAgentFilter !== 'all' && r.agent !== heatmapAgentFilter) continue;
-      const key = r.timestamp.slice(0, 10);
-      byDate.set(key, (byDate.get(key) ?? 0) + r.inputTokens + r.outputTokens + r.reasoningTokens);
-    }
+  const goNext = useCallback(() => {
+    setSlideIndex((prev) => Math.min(SLIDE_META.length - 1, prev + 1));
+  }, []);
 
-    const start = Date.UTC(2026, 0, 1);
-    const cells: Array<{ date: string; tokens: number }> = [];
-    let maxDay = 1;
-    let peakDate = '';
-    let peakTokens = 0;
-    for (let i = 0; i < 365; i++) {
-      const d = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
-      const tokens = byDate.get(d) ?? 0;
-      if (tokens > maxDay) maxDay = tokens;
-      if (tokens > peakTokens) {
-        peakTokens = tokens;
-        peakDate = d;
+  const goPrev = useCallback(() => {
+    setSlideIndex((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying || isHovered || prefersReducedMotion || compareMode) return;
+    if (slideIndex >= SLIDE_META.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSlideIndex((prev) => Math.min(SLIDE_META.length - 1, prev + 1));
+    }, 5200);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, isHovered, slideIndex, prefersReducedMotion, compareMode]);
+
+  useEffect(() => {
+    if (compareMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
       }
-      cells.push({ date: d, tokens });
-    }
-    return { cells, maxDay, peakDate, peakTokens };
-  }, [records, heatmapAgentFilter]);
-
-  if (stats.recordCount === 0) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <h2 className="font-serif text-3xl font-medium text-[#181715]">
-          Your 2026 Agent Wrapped awaits your data.
-        </h2>
-        <p className="mt-3 text-sm text-stone-600">
-          Run our 1-click local scan or drop your files in 3 simple steps to walk through your
-          interactive 8-slide year in review.
-        </p>
-        <button
-          type="button"
-          onClick={onGoToImport}
-          className="mt-6 rounded-md bg-[#1B365D] px-5 py-2.5 text-sm font-semibold text-[#F7F4EE] hover:bg-[#122644]"
-        >
-          Add Your 2026 Data
-        </button>
-      </div>
-    );
-  }
-
-  if (compareMode) {
-    return (
-      <CompareWrapsView
-        mySnapshot={publishSnapshot}
-        initialPeerSlug={compareSlug}
-        onBack={() => setCompareMode(false)}
-      />
-    );
-  }
-
-  const maxMonthly = Math.max(1, ...stats.monthly.map((m) => m.totalTokens));
-  const maxHourly = Math.max(1, ...stats.hourly.map((h) => h.totalTokens));
-  const topModels = stats.models.slice(0, 4);
-  const focusedAgent =
-    stats.agents.find((a) => a.agent === selectedRosterAgent) ?? stats.agents[0];
-  const payloadByteSize = new TextEncoder().encode(JSON.stringify(publishSnapshot)).length;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goNext, goPrev, compareMode]);
 
   const handlePublishWrap = async () => {
     setPublishBusy(true);
@@ -254,9 +264,8 @@ export function WrappedStoryView({
         body: JSON.stringify(publishSnapshot),
       });
       if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        setPublishError(errData.error ?? 'Could not publish wrap link.');
-        return;
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `Publish failed (${res.status})`);
       }
       const data = (await res.json()) as {
         slug: string;
@@ -273,8 +282,8 @@ export function WrappedStoryView({
         deleteToken: data.deleteToken,
         payloadBytes: data.payloadBytes,
       });
-    } catch {
-      setPublishError('Network unavailable — your local export PNG still works 100% offline.');
+    } catch (err) {
+      setPublishError(err instanceof Error ? err.message : 'Unable to publish wrap right now.');
     } finally {
       setPublishBusy(false);
     }
@@ -282,22 +291,19 @@ export function WrappedStoryView({
 
   const handleRevokeWrap = async () => {
     if (!published) return;
-    setPublishBusy(true);
+    setRevoking(true);
     setPublishError(null);
     try {
       const res = await fetch(`/api/wraps/${published.slug}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${published.deleteToken}` },
       });
-      if (res.ok) {
-        setPublished(null);
-      } else {
-        setPublishError('Could not revoke link.');
-      }
-    } catch {
-      setPublishError('Could not reach server to revoke link.');
+      if (!res.ok) throw new Error('Could not revoke link.');
+      setPublished(null);
+    } catch (err) {
+      setPublishError(err instanceof Error ? err.message : 'Revocation failed.');
     } finally {
-      setPublishBusy(false);
+      setRevoking(false);
     }
   };
 
@@ -305,178 +311,171 @@ export function WrappedStoryView({
     if (!published) return;
     try {
       await navigator.clipboard.writeText(published.shareUrl);
-      setCopiedShareUrl(true);
-      window.setTimeout(() => setCopiedShareUrl(false), 2000);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
-      // Ignore clipboard restriction
+      // Clipboard blocked
     }
   };
 
+  if (stats.recordCount === 0) {
+    return (
+      <section className="mx-auto max-w-3xl px-5 py-20 text-center">
+        <h1 className="font-display text-3xl font-bold text-white">
+          Your 2026 Wrapped is waiting for data
+        </h1>
+        <p className="mt-3 text-sm text-zinc-400">
+          Run our one-line npx scanner or drop local logs to generate your 8-slide Wrapped story.
+        </p>
+        <button
+          type="button"
+          onClick={onGoToImport}
+          className="mt-6 rounded-xl bg-[#FF5526] px-6 py-3 text-sm font-semibold text-white hover:bg-[#E04419]"
+        >
+          Import 2026 Activity
+        </button>
+      </section>
+    );
+  }
+
+  if (compareMode) {
+    return (
+      <CompareWrapsView
+        localWrap={publishSnapshot}
+        initialPeerSlug={comparePeerSlug}
+        onBack={() => setCompareMode(false)}
+      />
+    );
+  }
+
+  const maxHourly = Math.max(1, ...stats.hourly.map((h) => h.totalTokens));
+  const currentAccent = SLIDE_META[slideIndex].accent;
+
   return (
-    <section className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-      {/* 8-Segment Top Progress Bar */}
-      <div className="mb-4 flex items-center gap-1.5" aria-label="Wrapped slide progress">
-        {SLIDE_TITLES.map((title, idx) => (
+    <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-10">
+      {/* Minimal 8-segment chapter rail */}
+      <div className="mb-6 flex items-center gap-2" role="tablist" aria-label="Wrapped slides">
+        {SLIDE_META.map((s, idx) => (
           <button
-            key={title}
+            key={s.id}
             type="button"
+            role="tab"
+            aria-selected={idx === slideIndex}
+            aria-label={s.label}
             onClick={() => {
-              setAutoPlay(false);
               setSlideIndex(idx);
+              setIsPlaying(false);
             }}
-            aria-label={`Jump to slide ${title}`}
-            className="group flex-1 py-2 focus-visible:outline-2 focus-visible:outline-[#1B365D]"
-          >
-            <div
-              className={`h-1.5 w-full rounded-full transition-colors ${
-                idx <= slideIndex ? 'bg-[#1B365D]' : 'bg-stone-300 group-hover:bg-stone-400'
-              }`}
-            />
-          </button>
+            className="h-1.5 flex-1 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5526]"
+            style={{
+              backgroundColor: idx <= slideIndex ? currentAccent : '#27272A',
+            }}
+          />
         ))}
       </div>
 
-      {/* Main Kinetic Editorial Slide Deck */}
+      {/* Main Graphic Poster Stage */}
       <div
-        onMouseEnter={() => setHoverPaused(true)}
-        onMouseLeave={() => setHoverPaused(false)}
-        onFocusCapture={() => setAutoPlay(false)}
-        onPointerDown={(e) => {
-          pointerStartX.current = e.clientX;
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches[0]?.clientX ?? null;
         }}
-        onPointerUp={(e) => {
-          if (pointerStartX.current === null) return;
-          const dx = e.clientX - pointerStartX.current;
-          pointerStartX.current = null;
-          if (Math.abs(dx) > 55) {
-            setAutoPlay(false);
-            if (dx < 0) setSlideIndex((p) => Math.min(totalSlides - 1, p + 1));
-            else setSlideIndex((p) => Math.max(0, p - 1));
+        onTouchEnd={(e) => {
+          if (touchStartX.current === null) return;
+          const delta = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(delta) > 48) {
+            if (delta < 0) goNext();
+            else goPrev();
           }
         }}
-        aria-live={autoPlay ? 'off' : 'polite'}
-        className="relative overflow-hidden rounded-xl border border-stone-200 bg-white p-6 sm:p-10"
+        className="relative flex min-h-[560px] flex-col justify-between overflow-hidden rounded-[24px] bg-[#111114] p-7 sm:p-11"
       >
-        {/* Top Deck Meta Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500">
+        {/* Subtle top chapter line — zero decorative icons */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
           <span className="font-mono">
-            Slide {slideIndex + 1} / {totalSlides} · {SLIDE_TITLES[slideIndex]}
+            {SLIDE_META[slideIndex].label}
           </span>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => {
-                setCompareSlug('peer26a');
+                setComparePeerSlug('peer26a');
                 setCompareMode(true);
               }}
-              className="inline-flex items-center gap-1.5 font-medium text-[#1B365D] hover:underline"
+              className="font-medium text-zinc-300 transition-colors hover:text-white whitespace-nowrap"
             >
-              <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Compare Stack</span>
+              Compare Stack
             </button>
             <button
               type="button"
               onClick={onToggleHideCosts}
-              className="inline-flex items-center gap-1.5 font-medium text-stone-600 hover:text-[#181715]"
+              className="font-medium text-zinc-400 transition-colors hover:text-white whitespace-nowrap"
             >
-              {hideCosts ? (
-                <>
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Show Spend</span>
-                </>
-              ) : (
-                <>
-                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Hide Spend</span>
-                </>
-              )}
+              {hideCosts ? 'Show Spend' : 'Hide Spend'}
             </button>
-            <span className="font-mono tabular-nums">@{profile.handle} · 2026</span>
+            <span className="hidden font-mono text-zinc-500 sm:inline">@{profile.handle}</span>
           </div>
         </div>
 
-        {/* Slide Content Area */}
-        <div className="mt-7 min-h-[390px]">
-          {/* SLIDE 1: Cold Open — Scale */}
+        {/* SLIDE CONTENT */}
+        <div className="relative z-10 my-7 flex-1">
+          {/* SLIDE 1: Scale & Monthly Velocity Ribbon */}
           {slideIndex === 0 && (
             <div>
-              <p className="text-sm font-medium text-[#1B365D]">Cold Open · Your 2026 Scale</p>
-              <div className="mt-3 flex flex-wrap items-baseline gap-4">
-                <h1 className="font-serif text-5xl font-semibold tracking-tight text-[#181715] tabular-nums sm:text-7xl">
-                  {formatCompactTokens(stats.totalTokens)}
-                </h1>
-                <span className="font-mono text-sm text-stone-500 tabular-nums">
-                  tokens across {stats.agents.length} agent{stats.agents.length === 1 ? '' : 's'}
-                </span>
-              </div>
-
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-stone-600">
-                Across <strong className="text-[#181715]">{formatExactNumber(stats.totalSessions)}</strong>{' '}
-                sessions and{' '}
-                <strong className="text-[#181715]">{integrity.deduplicatedActiveDays} / 365</strong>{' '}
-                deduplicated active days, your multi-agent fleet processed{' '}
-                <span className="font-mono text-[#181715] tabular-nums">
+              <p className="font-mono text-xs text-[#FF5526]">Your 2026 Scale</p>
+              <h1 className="mt-3 font-display text-6xl font-extrabold tracking-tight text-white tabular-nums sm:text-7xl lg:text-8xl">
+                {formatCompactTokens(stats.totalTokens)}
+              </h1>
+              <p className="mt-3 max-w-2xl text-base leading-relaxed text-zinc-400">
+                <span className="font-mono text-white tabular-nums">
                   {formatExactNumber(stats.totalTokens)}
                 </span>{' '}
-                tokens — roughly{' '}
-                <strong className="text-[#181715]">
+                tokens processed across{' '}
+                <strong className="text-white">{stats.agents.length} coding agents</strong> and{' '}
+                <strong className="text-white">
+                  {integrity.deduplicatedActiveDays} deduplicated active days
+                </strong>{' '}
+                — equivalent to{' '}
+                <strong className="text-white">
                   {Math.max(1, Math.round(stats.totalTokens / 115_000)).toLocaleString('en-US')}
                 </strong>{' '}
-                full-length novels.
+                novels.
               </p>
 
-              {/* Inline 12-Month Momentum Bar Chart */}
-              <div className="mt-6 rounded-lg border border-stone-200/90 bg-[#FBF9F4] p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
-                  <span>Monthly Momentum (Jan – Dec 2026)</span>
-                  <span className="font-mono text-[#181715] tabular-nums">
-                    Peak: {stats.busiestMonth?.label ?? '—'} ({formatCompactTokens(maxMonthly)})
+              <div className="mt-8">
+                <div className="mb-2 flex items-center justify-between text-xs text-zinc-500">
+                  <span>Monthly Token Velocity</span>
+                  <span className="font-mono text-zinc-300">
+                    Peak: {stats.busiestMonth?.label ?? '—'}
                   </span>
                 </div>
-                <div className="mt-3 flex h-16 items-end gap-1.5">
-                  {stats.monthly.map((m) => {
-                    const pct = Math.max(8, Math.round((m.totalTokens / maxMonthly) * 100));
-                    const isPeak = m.totalTokens === maxMonthly && maxMonthly > 0;
-                    return (
-                      <div key={m.monthIndex} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                        <div
-                          className="w-full rounded-t transition-all"
-                          style={{
-                            height: `${pct}%`,
-                            backgroundColor: isPeak ? '#8B3A21' : '#1B365D',
-                            opacity: isPeak ? 1 : 0.82,
-                          }}
-                          title={`${m.label}: ${formatCompactTokens(m.totalTokens)}`}
-                        />
-                        <span className="font-mono text-[10px] text-stone-500">{m.label.slice(0, 1)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <VelocityHorizonRibbon monthly={stats.monthly} accentHex="#FF5526" />
               </div>
 
-              <dl className="mt-6 grid grid-cols-2 gap-5 border-t border-stone-200 pt-5 sm:grid-cols-4">
+              <dl className="mt-8 grid grid-cols-2 gap-6 sm:grid-cols-4">
                 <div>
-                  <dt className="text-xs text-stone-500">Active Days</dt>
-                  <dd className="mt-1 font-mono text-xl font-semibold text-[#181715] tabular-nums">
-                    {integrity.deduplicatedActiveDays} / 365
+                  <dt className="text-xs text-zinc-500">Active Days</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    {integrity.deduplicatedActiveDays}/365
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-stone-500">Longest Streak</dt>
-                  <dd className="mt-1 font-mono text-xl font-semibold text-[#181715] tabular-nums">
+                  <dt className="text-xs text-zinc-500">Longest Streak</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
                     {stats.longestStreakDays} days
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-stone-500">Clean Cache Hit</dt>
-                  <dd className="mt-1 font-mono text-xl font-semibold text-[#14532D] tabular-nums">
-                    {integrity.cleanCacheHitRatePct.toFixed(1)}%
+                  <dt className="text-xs text-zinc-500">Clean Cache Hit</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-[#10B981] tabular-nums">
+                    {formatPercent(integrity.cleanCacheHitRatePct)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-stone-500">API-Equivalent Value</dt>
-                  <dd className="mt-1 font-mono text-xl font-semibold text-[#181715] tabular-nums">
+                  <dt className="text-xs text-zinc-500">API-Equiv. Value</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
                     {hideCosts ? 'Hidden' : formatCurrencyUsd(integrity.totalApiEquivalentUsd)}
                   </dd>
                 </div>
@@ -484,103 +483,94 @@ export function WrappedStoryView({
             </div>
           )}
 
-          {/* SLIDE 2: The Polyglot Roster */}
-          {slideIndex === 1 && focusedAgent && (
+          {/* SLIDE 2: Multi-Agent Roster */}
+          {slideIndex === 1 && (
             <div>
-              <p className="text-sm font-medium text-[#1B365D]">The Polyglot Roster</p>
-              <h2 className="mt-2 font-serif text-4xl font-semibold text-[#181715] sm:text-5xl">
-                {AGENT_CATALOG[focusedAgent.agent].label} led your stack.
+              <p className="font-mono text-xs text-[#3B82F6]">Multi-Agent Fleet</p>
+              <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                {stats.agents[0]?.label ?? 'Your Agent'} led with{' '}
+                {formatPercent(stats.agents[0]?.sharePct ?? 0)}
               </h2>
-              <p className="mt-3 max-w-2xl text-sm text-stone-600">
-                Click any agent below to inspect its exact share of your 2026 engineering volume.
+              <p className="mt-2 text-sm text-zinc-400">
+                Normalized on-device across every agent you ran in 2026.
               </p>
 
-              {/* Proportional Segmented Bar */}
-              <div className="mt-6 flex h-5 w-full overflow-hidden rounded-md bg-stone-200">
+              {/* Graphic proportional bar */}
+              <div className="mt-7 flex h-4 w-full overflow-hidden rounded-full bg-zinc-900">
                 {stats.agents.map((a) => (
-                  <button
+                  <div
                     key={a.agent}
-                    type="button"
-                    onClick={() => setSelectedRosterAgent(a.agent)}
-                    title={`${AGENT_CATALOG[a.agent].label}: ${a.sharePct.toFixed(1)}%`}
                     style={{
-                      width: `${Math.max(3, a.sharePct)}%`,
-                      backgroundColor: AGENT_CATALOG[a.agent].accentHex,
-                      opacity: focusedAgent.agent === a.agent ? 1 : 0.72,
+                      width: `${Math.max(4, a.sharePct)}%`,
+                      backgroundColor: WRAPPED_AGENT_PALETTE[a.agent],
                     }}
-                    className="h-full transition-opacity hover:opacity-100"
                   />
                 ))}
               </div>
 
-              {/* Interactive Per-Agent Roster Cards */}
-              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {stats.agents.map((a) => {
-                  const meta = AGENT_CATALOG[a.agent];
-                  const active = focusedAgent.agent === a.agent;
+              <div className="mt-8 space-y-5">
+                {stats.agents.slice(0, 5).map((agent, i) => {
+                  const color = WRAPPED_AGENT_PALETTE[agent.agent];
                   return (
-                    <button
-                      key={a.agent}
-                      type="button"
-                      onClick={() => setSelectedRosterAgent(a.agent)}
-                      className={`rounded-lg border p-4 text-left transition-colors ${
-                        active
-                          ? 'border-[#1B365D] bg-[#F5F7FA]'
-                          : 'border-stone-200 bg-[#FBF9F4] hover:border-stone-400'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-sm font-semibold text-[#181715]">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: meta.accentHex }}
-                          />
-                          {meta.label}
+                    <div key={agent.agent}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="font-semibold text-white">
+                          <span className="mr-3 font-mono text-xs text-zinc-500">0{i + 1}</span>
+                          {agent.label}
+                          <span className="ml-2.5 text-xs font-normal text-zinc-500">
+                            {cleanModelDisplayName(agent.topModel)}
+                          </span>
                         </span>
-                        <span className="font-mono text-xs font-semibold text-[#1B365D] tabular-nums">
-                          {a.sharePct.toFixed(1)}%
+                        <span className="font-mono text-xs text-zinc-300 tabular-nums">
+                          {formatCompactTokens(agent.totalTokens)} · {formatPercent(agent.sharePct)}
                         </span>
                       </div>
-                      <p className="mt-2 font-mono text-lg font-semibold text-[#181715] tabular-nums">
-                        {formatCompactTokens(a.totalTokens)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-stone-500">
-                        {a.sessions} sessions · {cleanModelDisplayName(a.topModel)}
-                      </p>
-                    </button>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(3, agent.sharePct)}%`,
+                            backgroundColor: color,
+                          }}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </div>
           )}
 
-          {/* SLIDE 3: Interactive 365-Day Contribution Heatmap */}
+          {/* SLIDE 3: Interactive 365-Day Heatmap */}
           {slideIndex === 2 && (
             <div>
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-[#1B365D]">365-Day Contribution Heatmap</p>
-                  <h2 className="mt-1 font-serif text-3xl font-semibold text-[#181715] sm:text-4xl">
-                    {integrity.deduplicatedActiveDays} active days across 2026
+                  <p className="font-mono text-xs text-[#10B981]">365-Day Contribution Field</p>
+                  <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                    {heatmapActiveDays} active days in 2026
                   </h2>
                 </div>
-                {heatmapDays.peakDate && (
-                  <p className="font-mono text-xs text-stone-600 tabular-nums">
-                    Peak day: <strong className="text-[#8B3A21]">{formatShortDate(heatmapDays.peakDate)}</strong>{' '}
-                    ({formatCompactTokens(heatmapDays.peakTokens)})
+                {heatmapPeakCell && (
+                  <p className="font-mono text-xs text-zinc-400">
+                    Peak:{' '}
+                    <span className="text-white">
+                      {formatDateShort(Date.parse(heatmapPeakCell.date))}
+                    </span>{' '}
+                    ({formatCompactTokens(heatmapPeakCell.tokens)})
                   </p>
                 )}
               </div>
 
-              {/* Per-Agent Filter Buttons */}
-              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+              {/* Clean segmented agent filters */}
+              <div className="mt-5 flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setHeatmapAgentFilter('all')}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                    heatmapAgentFilter === 'all'
-                      ? 'border-[#181715] bg-[#181715] text-[#F7F4EE]'
-                      : 'border-stone-300 bg-white text-stone-600 hover:border-stone-500'
+                  onClick={() => setHeatmapAgent('all')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    heatmapAgent === 'all'
+                      ? 'bg-white text-[#09090B]'
+                      : 'bg-[#18181B] text-zinc-400 hover:text-white'
                   }`}
                 >
                   All Agents
@@ -589,47 +579,43 @@ export function WrappedStoryView({
                   <button
                     key={a.agent}
                     type="button"
-                    onClick={() => setHeatmapAgentFilter(a.agent)}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                      heatmapAgentFilter === a.agent
-                        ? 'border-[#1B365D] bg-[#1B365D] text-[#F7F4EE]'
-                        : 'border-stone-300 bg-white text-stone-600 hover:border-stone-500'
+                    onClick={() => setHeatmapAgent(a.agent)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      heatmapAgent === a.agent
+                        ? 'bg-white text-[#09090B]'
+                        : 'bg-[#18181B] text-zinc-400 hover:text-white'
                     }`}
                   >
-                    {AGENT_CATALOG[a.agent].label}
+                    {a.label}
                   </button>
                 ))}
               </div>
 
-              {/* 53-Column x 7-Row GitHub-Style Calendar Grid */}
-              <div className="mt-5 overflow-x-auto rounded-lg border border-stone-200 bg-[#FBF9F4] p-4">
-                <div className="grid min-w-[640px] grid-flow-col grid-rows-7 gap-1">
-                  {heatmapDays.cells.map((cell) => {
-                    const intensity =
-                      cell.tokens === 0
-                        ? 0
-                        : Math.min(4, Math.ceil((cell.tokens / heatmapDays.maxDay) * 4));
+              {/* 53-week × 7-day heatmap */}
+              <div className="mt-6 overflow-x-auto rounded-2xl bg-[#09090B] p-5">
+                <div className="grid min-w-[640px] grid-flow-col grid-rows-7 gap-[4px]">
+                  {heatmapCells.map((cell) => {
                     const bg =
-                      intensity === 0
-                        ? '#EBE6DB'
-                        : intensity === 1
-                          ? '#BDD0E4'
-                          : intensity === 2
-                            ? '#6B91BE'
-                            : intensity === 3
-                              ? '#2D5587'
-                              : '#1B365D';
+                      cell.level === 0
+                        ? '#18181B'
+                        : cell.level === 1
+                          ? '#064E3B'
+                          : cell.level === 2
+                            ? '#047857'
+                            : cell.level === 3
+                              ? '#10B981'
+                              : '#34D399';
                     return (
                       <div
                         key={cell.date}
                         title={`${cell.date}: ${formatCompactTokens(cell.tokens)} tokens`}
+                        className="h-3.5 w-3.5 rounded-[3px]"
                         style={{ backgroundColor: bg }}
-                        className="h-3 w-3 rounded-[2px]"
                       />
                     );
                   })}
                 </div>
-                <div className="mt-3 flex items-center justify-between text-[11px] text-stone-500">
+                <div className="mt-4 flex items-center justify-between font-mono text-[11px] text-zinc-500">
                   <span>Jan 1, 2026</span>
                   <span>Longest streak: {stats.longestStreakDays} consecutive days</span>
                   <span>Dec 31, 2026</span>
@@ -641,151 +627,162 @@ export function WrappedStoryView({
           {/* SLIDE 4: Circadian Rhythm */}
           {slideIndex === 3 && (
             <div>
-              <p className="text-sm font-medium text-[#1B365D]">Circadian Rhythm</p>
-              <h2 className="mt-2 font-serif text-4xl font-semibold text-[#181715] sm:text-5xl">
-                Peak focus hits at{' '}
-                {stats.peakHour % 12 === 0 ? 12 : stats.peakHour % 12}:00{' '}
-                {stats.peakHour >= 12 ? 'PM' : 'AM'}.
+              <p className="font-mono text-xs text-[#F59E0B]">Circadian Rhythm</p>
+              <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                Peak flow hit at {stats.peakHourLabel}
               </h2>
-              <p className="mt-3 max-w-2xl text-sm text-stone-600">
-                You logged <strong className="text-[#181715]">{integrity.midnightSessions}</strong>{' '}
-                late-night sessions between 22:00 and 04:00 ({integrity.midnightSharePct.toFixed(0)}% of
-                your year), with a{' '}
-                <strong className="text-[#181715]">
-                  {Math.round(
-                    (integrity.weekdaySessions /
-                      Math.max(1, integrity.weekdaySessions + integrity.weekendSessions)) *
-                      100
-                  )}
-                  % weekday /{' '}
-                  {Math.round(
-                    (integrity.weekendSessions /
-                      Math.max(1, integrity.weekdaySessions + integrity.weekendSessions)) *
-                      100
-                  )}
-                  % weekend
-                </strong>{' '}
-                cadence.
+              <p className="mt-2 text-sm text-zinc-400">
+                {integrity.midnightSharePct >= 25
+                  ? `${Math.round(integrity.midnightSharePct)}% of your sessions ran between 10 PM and 4 AM.`
+                  : `${Math.round(weekdaySharePct)}% of your sessions ran on weekdays, ${Math.round(weekendSharePct)}% on weekends.`}
               </p>
 
-              {/* 24-Hour Activity Histogram */}
-              <div className="mt-6 rounded-lg border border-stone-200 bg-[#FBF9F4] p-5">
-                <div className="flex items-center justify-between text-xs text-stone-500">
-                  <span>24-Hour Token Intensity (00:00 – 23:00)</span>
-                  <span className="font-mono text-[#8B3A21]">
-                    Late-night window highlighted (22:00–04:00)
-                  </span>
-                </div>
-                <div className="mt-4 flex h-28 items-end gap-1">
+              <div className="mt-8 rounded-2xl bg-[#09090B] p-6">
+                <div className="flex h-44 items-end gap-1.5">
                   {stats.hourly.map((h) => {
                     const pct = Math.max(6, Math.round((h.totalTokens / maxHourly) * 100));
                     const isPeak = h.hour === stats.peakHour;
-                    const isLateNight = h.hour >= 22 || h.hour < 4;
                     return (
-                      <div key={h.hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                      <div
+                        key={h.hour}
+                        className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                        title={`${String(h.hour).padStart(2, '0')}:00 — ${formatCompactTokens(h.totalTokens)}`}
+                      >
                         <div
-                          title={`${String(h.hour).padStart(2, '0')}:00 — ${formatCompactTokens(h.totalTokens)}`}
+                          className="w-full rounded-t-sm"
                           style={{
                             height: `${pct}%`,
-                            backgroundColor: isPeak
-                              ? '#8B3A21'
-                              : isLateNight
-                                ? '#3B5998'
-                                : '#1B365D',
-                            opacity: isPeak ? 1 : isLateNight ? 0.85 : 0.45,
+                            backgroundColor: isPeak ? '#FF5526' : '#F59E0B',
+                            opacity: isPeak ? 1 : 0.35 + (pct / 100) * 0.5,
                           }}
-                          className="w-full rounded-t"
                         />
-                        {h.hour % 3 === 0 ? (
-                          <span className="font-mono text-[10px] text-stone-500">
-                            {String(h.hour).padStart(2, '0')}
-                          </span>
-                        ) : (
-                          <span className="h-[14px]" />
-                        )}
                       </div>
                     );
                   })}
                 </div>
+                <div className="mt-3 flex justify-between font-mono text-[11px] text-zinc-500">
+                  <span>00:00</span>
+                  <span>06:00</span>
+                  <span>12:00</span>
+                  <span>18:00</span>
+                  <span>23:00</span>
+                </div>
               </div>
+
+              <dl className="mt-7 grid grid-cols-3 gap-6">
+                <div>
+                  <dt className="text-xs text-zinc-500">Weekday Share</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    {formatPercent(weekdaySharePct)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-zinc-500">Weekend Share</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                    {formatPercent(weekendSharePct)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-zinc-500">Late-Night (22–04h)</dt>
+                  <dd className="mt-1 font-mono text-2xl font-semibold text-[#F59E0B] tabular-nums">
+                    {formatPercent(integrity.midnightSharePct)}
+                  </dd>
+                </div>
+              </dl>
             </div>
           )}
 
           {/* SLIDE 5: Model Arena & Cache Economics */}
           {slideIndex === 4 && (
             <div>
-              <p className="text-sm font-medium text-[#1B365D]">Model Arena &amp; Cache Economics</p>
-              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-4">
-                <h2 className="font-serif text-4xl font-semibold text-[#181715]">
-                  {integrity.cleanCacheHitRatePct.toFixed(1)}% prompt cache hit rate
-                </h2>
-                {!hideCosts && (
-                  <p className="font-mono text-sm font-semibold text-[#14532D] tabular-nums">
-                    Saved {formatCurrencyUsd(integrity.totalCacheSavingsUsd)} via prompt caching
-                  </p>
-                )}
-              </div>
-              <p className="mt-2 text-xs text-stone-500">
-                Calculated strictly across your {integrity.cacheReportingAgentCount} cache-reporting
-                agents (Cursor is excluded from the cache denominator because it omits local cache buckets).
-              </p>
+              <p className="font-mono text-xs text-[#A855F7]">Model Arena &amp; Cache Economics</p>
+              <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                {stats.models[0] ? cleanModelDisplayName(stats.models[0].model) : 'Frontier Model'} led your stack
+              </h2>
 
-              <div className="mt-6 space-y-3.5">
-                {topModels.map((m, idx) => (
-                  <div key={m.model} className="rounded-lg border border-stone-200 bg-[#FBF9F4] p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-semibold text-[#181715]">
-                        0{idx + 1}. {cleanModelDisplayName(m.model)}
-                      </span>
-                      <span className="font-mono text-sm font-semibold text-[#1B365D] tabular-nums">
-                        {formatCompactTokens(m.totalTokens)}{' '}
-                        <span className="text-xs font-normal text-stone-500">
-                          ({m.sharePct.toFixed(1)}%)
+              <div className="mt-7 grid grid-cols-1 gap-8 lg:grid-cols-12">
+                <div className="space-y-4 lg:col-span-7">
+                  {stats.models.slice(0, 5).map((m, idx) => (
+                    <div key={m.model}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="font-medium text-white">
+                          <span className="mr-2.5 font-mono text-xs text-zinc-500">0{idx + 1}</span>
+                          {cleanModelDisplayName(m.model)}
                         </span>
-                      </span>
+                        <span className="font-mono text-xs text-zinc-300 tabular-nums">
+                          {formatCompactTokens(m.totalTokens)}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+                        <div
+                          className="h-full rounded-full bg-[#A855F7]"
+                          style={{
+                            width: `${Math.max(4, m.sharePct)}%`,
+                            opacity: 1 - idx * 0.14,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-200">
-                      <div
-                        className="h-full rounded-full bg-[#1B365D]"
-                        style={{ width: `${Math.max(4, m.sharePct)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+
+                <div className="rounded-2xl bg-[#09090B] p-6 lg:col-span-5">
+                  <p className="font-mono text-xs text-zinc-500">Clean Prompt Cache Hit Rate</p>
+                  <p className="mt-2 font-display text-5xl font-bold text-[#10B981] tabular-nums">
+                    {formatPercent(integrity.cleanCacheHitRatePct)}
+                  </p>
+                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                    Computed strictly over cache-reporting agents (excluding Cursor so missing
+                    local cache data never drags down your ratio).
+                  </p>
+
+                  {!hideCosts && (
+                    <dl className="mt-6 space-y-2.5 pt-4 text-xs">
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-400">API-Equivalent Value</dt>
+                        <dd className="font-mono font-semibold text-white tabular-nums">
+                          {formatCurrencyUsd(integrity.totalApiEquivalentUsd)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-400">Saved via Prompt Caching</dt>
+                        <dd className="font-mono font-semibold text-[#10B981] tabular-nums">
+                          {formatCurrencyUsd(integrity.totalCacheSavingsUsd)}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                </div>
               </div>
             </div>
           )}
 
-          {/* SLIDE 6: Agent Tool DNA */}
+          {/* SLIDE 6: Tool DNA */}
           {slideIndex === 5 && (
             <div>
-              <p className="text-sm font-medium text-[#1B365D]">Agent Tool DNA</p>
-              <h2 className="mt-2 font-serif text-4xl font-semibold text-[#181715]">
-                {integrity.toolDna[0]?.name ?? 'Edit'} was your signature instrument.
+              <p className="font-mono text-xs text-[#14B8A6]">Agent Tool DNA</p>
+              <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                {stats.totalToolCalls.toLocaleString('en-US')} autonomous tool actions
               </h2>
-              <p className="mt-2 max-w-2xl text-sm text-stone-600">
-                Tool names are extracted locally while discarding all arguments, file paths, and command flags.
+              <p className="mt-2 text-sm text-zinc-400">
+                Tool names counted locally; raw shell commands and code diffs are never persisted.
               </p>
 
-              <div className="mt-6 space-y-4">
+              <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {integrity.toolDna.map((tool, i) => (
-                  <div key={tool.name}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="flex items-center gap-2 font-mono font-semibold text-[#181715]">
-                        <Terminal className="h-3.5 w-3.5 text-[#1B365D]" aria-hidden="true" />
-                        {tool.name}
-                      </span>
-                      <span className="font-mono text-xs text-stone-600 tabular-nums">
-                        {formatExactNumber(tool.count)} calls ({tool.sharePct.toFixed(1)}%)
+                  <div key={tool.name} className="rounded-xl bg-[#09090B] p-4">
+                    <div className="flex items-baseline justify-between text-sm">
+                      <span className="font-mono font-semibold text-white">{tool.name}</span>
+                      <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                        {tool.count.toLocaleString('en-US')} ({formatPercent(tool.sharePct)})
                       </span>
                     </div>
-                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200">
+                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-900">
                       <div
-                        className="h-full rounded-full"
+                        className="h-full rounded-full bg-[#14B8A6]"
                         style={{
-                          width: `${Math.max(5, tool.sharePct)}%`,
-                          backgroundColor: i === 0 ? '#8B3A21' : '#1B365D',
-                          opacity: Math.max(0.45, 1 - i * 0.12),
+                          width: `${Math.max(8, tool.sharePct * 2.2)}%`,
+                          opacity: 1 - i * 0.1,
                         }}
                       />
                     </div>
@@ -795,199 +792,189 @@ export function WrappedStoryView({
             </div>
           )}
 
-          {/* SLIDE 7: Deterministic Engineering Archetype */}
+          {/* SLIDE 7: Generative Signature & Engineering Archetype (Zero Visa Stamps!) */}
           {slideIndex === 6 && (
-            <div>
-              <p className="text-sm font-medium text-[#1B365D]">Your 2026 Engineering Archetype</p>
-              <h2 className="mt-3 font-serif text-4xl font-semibold text-[#181715] sm:text-6xl">
-                {integrity.archetype.title}
-              </h2>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-stone-600">
-                {integrity.archetype.summary}
-              </p>
-              <p className="mt-3 font-mono text-xs text-[#8B3A21]">
-                Computed deterministically on-device: {integrity.archetype.triggerReason}
-              </p>
+            <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <p className="font-mono text-xs text-[#FF5526]">Your 2026 Archetype</p>
+                <h2 className="mt-2 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
+                  {integrity.archetype.title}
+                </h2>
+                <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-300">
+                  {integrity.archetype.summary}
+                </p>
+                <p className="mt-4 font-mono text-xs text-zinc-400">
+                  Computed deterministically on-device · {integrity.archetype.triggerReason}
+                </p>
 
-              <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {stats.stamps
-                  .filter((s) => s.earned)
-                  .slice(0, 6)
-                  .map((stamp) => (
-                    <div
-                      key={stamp.id}
-                      className="rounded-lg border border-stone-200 bg-[#FBF9F4] p-3.5"
-                    >
-                      <p className="font-mono text-[10px] font-semibold uppercase text-[#1B365D]">
-                        {stamp.portCode} · Unlocked
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-[#181715]">{stamp.title}</p>
-                      <p className="mt-0.5 text-xs text-stone-500">{stamp.evidenceValue}</p>
-                    </div>
-                  ))}
+                <dl className="mt-8 grid grid-cols-2 gap-6 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-xs text-zinc-500">Sessions</dt>
+                    <dd className="mt-1 font-mono text-xl font-semibold text-white tabular-nums">
+                      {stats.totalSessions.toLocaleString('en-US')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500">Top Tool</dt>
+                    <dd className="mt-1 font-mono text-xl font-semibold text-white">
+                      {integrity.toolDna[0]?.name ?? 'Edit'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500">Peak Hour</dt>
+                    <dd className="mt-1 font-mono text-xl font-semibold text-white">
+                      {stats.peakHourLabel}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="mx-auto aspect-square w-full max-w-[280px] lg:col-span-5">
+                <TokenSignatureSculpture stats={stats} />
               </div>
             </div>
           )}
 
-          {/* SLIDE 8: The Honest Data Coverage Receipt & Share Studio */}
+          {/* SLIDE 8: Honest Data Coverage Receipt & Share Studio */}
           {slideIndex === 7 && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* Left 7 Cols: Monospace Thermal Data Coverage Receipt */}
-              <div className="rounded-xl border border-stone-300 bg-[#FBF9F4] p-5 font-mono text-xs text-[#181715] lg:col-span-7">
-                <div className="flex items-center justify-between border-b border-dashed border-stone-400 pb-3">
-                  <span className="font-semibold tracking-wider uppercase">
-                    DATA COVERAGE RECEIPT · 2026
-                  </span>
-                  <span className="text-stone-500">LOCAL AUDIT</span>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              {/* Left 7 Cols: High-Contrast Thermal Coverage Receipt */}
+              <div className="rounded-2xl bg-[#09090B] p-6 font-mono text-xs text-zinc-200 lg:col-span-7">
+                <div className="flex items-center justify-between pb-4 text-zinc-400">
+                  <span className="font-semibold text-white">DATA COVERAGE RECEIPT · 2026</span>
+                  <span>LOCAL AUDIT</span>
                 </div>
 
-                <div className="mt-3 space-y-3">
+                <div className="space-y-4">
                   {integrity.coverageReceipt.map((cov) => (
-                    <div
-                      key={cov.agent}
-                      className="border-b border-dashed border-stone-300 pb-2.5 last:border-b-0"
-                    >
+                    <div key={cov.agent}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">{AGENT_CATALOG[cov.agent].label}</span>
-                        <span className="uppercase text-[#1B365D]">
-                          {cov.tokenQuality} · {cov.coverageDays}d
+                        <span className="font-semibold text-white">
+                          {AGENT_CATALOG[cov.agent].label}
+                        </span>
+                        <span className="text-zinc-400">
+                          {cov.tokenQuality.toUpperCase()} · {cov.coverageDays}D
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-stone-500">
-                        Window: {formatShortDate(new Date(cov.firstTimestampMs).toISOString())} →{' '}
-                        {formatShortDate(new Date(cov.lastTimestampMs).toISOString())}
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        {formatDateShort(cov.firstTimestampMs)} → {formatDateShort(cov.lastTimestampMs)}
                       </p>
                       {cov.retentionWarning && (
-                        <p className="mt-1 text-[11px] text-[#8B3A21]">
-                          Note: {cov.retentionWarning}
-                        </p>
+                        <p className="mt-1 text-[11px] text-amber-400/90">{cov.retentionWarning}</p>
                       )}
                       {cov.recommendation && (
-                        <p className="mt-0.5 text-[11px] text-stone-600">
-                          Tip: {cov.recommendation}
-                        </p>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">{cov.recommendation}</p>
                       )}
                     </div>
                   ))}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-dashed border-stone-400 pt-3 text-[11px] text-stone-600">
-                  <span>API-EQUIV. VALUE (NOT PLAN COST)</span>
-                  <span className="font-semibold text-[#181715]">
-                    {hideCosts ? 'HIDDEN' : formatCurrencyUsd(integrity.totalApiEquivalentUsd)}
-                  </span>
-                </div>
+                {!hideCosts && (
+                  <div className="mt-6 flex items-center justify-between pt-4 text-white">
+                    <span className="text-zinc-400">API-EQUIV. VALUE (NOT PLAN COST)</span>
+                    <span className="font-semibold tabular-nums">
+                      {formatCurrencyUsd(integrity.totalApiEquivalentUsd)}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* Right 5 Cols: Opt-In Share & Publish Studio */}
-              <div className="flex flex-col justify-between rounded-xl border border-stone-200 bg-white p-5 lg:col-span-5">
+              {/* Right 5 Cols: Share & Export Studio */}
+              <div className="flex flex-col justify-between lg:col-span-5">
                 <div>
-                  <h2 className="font-serif text-xl font-semibold text-[#181715]">
-                    Share &amp; Publish Studio
+                  <h2 className="font-display text-2xl font-bold text-white">
+                    Share or Export Poster
                   </h2>
-                  <p className="mt-1 text-xs text-stone-500">
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
                     Nothing leaves your device unless you explicitly click Publish below.
                   </p>
 
-                  {/* Privacy Switches */}
-                  <div className="mt-4 space-y-2 border-y border-stone-200 py-3 text-xs">
+                  <div className="mt-5 space-y-3 text-xs">
                     <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-stone-700">Mask workspace names (Project A)</span>
+                      <span className="text-zinc-300">Mask workspace names (Project A)</span>
                       <input
                         type="checkbox"
                         checked={redactProjects}
                         onChange={(e) => setRedactProjects(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-[#1B365D]"
+                        className="h-4 w-4 accent-[#FF5526]"
                       />
                     </label>
                     <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-stone-700">Hide API-equivalent spend</span>
+                      <span className="text-zinc-300">Hide API-equivalent spend</span>
                       <input
                         type="checkbox"
                         checked={hideCosts}
                         onChange={onToggleHideCosts}
-                        className="h-3.5 w-3.5 accent-[#1B365D]"
+                        className="h-4 w-4 accent-[#FF5526]"
                       />
                     </label>
                   </div>
 
-                  {/* Inspect Redacted JSON Toggle */}
                   <button
                     type="button"
                     onClick={() => setShowJsonPreview((v) => !v)}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#1B365D] underline"
+                    className="mt-4 text-xs font-medium text-zinc-300 underline underline-offset-4 hover:text-white"
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {showJsonPreview
-                        ? 'Hide redacted JSON payload'
-                        : `Inspect exact ~${(payloadByteSize / 1024).toFixed(1)} KB payload`}
-                    </span>
+                    {showJsonPreview
+                      ? 'Hide redacted JSON payload'
+                      : `Inspect exact ~${(payloadByteSize / 1024).toFixed(1)} KB payload`}
                   </button>
 
                   {showJsonPreview && (
-                    <pre className="mt-2 max-h-36 overflow-auto rounded-md bg-[#181715] p-3 font-mono text-[10px] text-stone-200">
+                    <pre className="mt-2 max-h-36 overflow-auto rounded-xl bg-[#09090B] p-3 font-mono text-[10px] text-zinc-300">
                       {JSON.stringify(publishSnapshot, null, 2)}
                     </pre>
                   )}
 
                   {publishError && (
-                    <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+                    <p role="alert" className="mt-2 text-xs font-medium text-red-400">
                       {publishError}
                     </p>
                   )}
 
-                  {/* Publish / Published State */}
                   {!published ? (
-                    <div className="mt-4 space-y-2">
+                    <div className="mt-6 space-y-2.5">
                       <button
                         type="button"
                         disabled={publishBusy}
                         onClick={() => void handlePublishWrap()}
-                        className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-md bg-[#1B365D] px-4 py-2 text-xs font-semibold text-[#F7F4EE] hover:bg-[#122644] disabled:opacity-50"
+                        className="min-h-[44px] w-full rounded-xl bg-[#FF5526] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#E04419] disabled:opacity-50"
                       >
-                        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{publishBusy ? 'Publishing...' : 'Publish Share Link'}</span>
+                        {publishBusy ? 'Publishing...' : 'Publish Share Link'}
                       </button>
 
                       <button
                         type="button"
                         onClick={onOpenExport}
-                        className="inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-[#181715] hover:border-stone-500"
+                        className="min-h-[44px] w-full rounded-xl bg-[#18181B] px-4 py-2.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-800"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Download Offline PNG Card</span>
+                        Download Wrapped Poster PNG
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-4 space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
-                      <p className="text-xs font-semibold text-emerald-950">
-                        Published ({published.payloadBytes} bytes · dynamic 1200×630 OG card ready)
+                    <div className="mt-5 space-y-3 rounded-xl bg-[#09090B] p-4">
+                      <p className="text-xs font-medium text-[#10B981]">
+                        Published ({published.payloadBytes} bytes · 1200×630 OG card ready)
                       </p>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <input
                           type="text"
                           readOnly
                           value={published.shareUrl}
                           aria-label="Published share link"
-                          className="min-w-0 flex-1 rounded border border-emerald-300 bg-white px-2 py-1 font-mono text-[11px] text-[#181715]"
+                          className="w-full rounded-lg bg-[#18181B] px-2.5 py-2 font-mono text-[11px] text-white"
                         />
                         <button
                           type="button"
-                          onClick={handleCopyShareUrl}
-                          className="inline-flex items-center gap-1 rounded bg-[#181715] px-2.5 py-1 text-[11px] font-medium text-white"
+                          onClick={() => void handleCopyShareUrl()}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#09090B] whitespace-nowrap shrink-0"
                         >
-                          {copiedShareUrl ? (
-                            <>
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              <span>Copied</span>
-                            </>
+                          {copiedUrl ? (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           ) : (
-                            <>
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                              <span>Copy</span>
-                            </>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
+                          <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
                         </button>
                       </div>
 
@@ -995,23 +982,21 @@ export function WrappedStoryView({
                         <button
                           type="button"
                           onClick={() => {
-                            setCompareSlug('peer26a');
+                            setComparePeerSlug('peer26a');
                             setCompareMode(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded border border-[#1B365D] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1B365D]"
+                          className="rounded-lg bg-[#18181B] px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 whitespace-nowrap"
                         >
-                          <GitCompare className="h-3 w-3" aria-hidden="true" />
-                          <span>Compare Head-to-Head</span>
+                          Compare Head-to-Head
                         </button>
-
                         <button
                           type="button"
-                          disabled={publishBusy}
+                          disabled={revoking}
                           onClick={() => void handleRevokeWrap()}
-                          className="inline-flex items-center gap-1 rounded border border-red-300 bg-white px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                          className="inline-flex items-center gap-1 rounded-lg bg-red-950/70 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-900/70 whitespace-nowrap"
                         >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span>Revoke Link</span>
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{revoking ? 'Revoking...' : 'Revoke Link'}</span>
                         </button>
                       </div>
                     </div>
@@ -1020,28 +1005,28 @@ export function WrappedStoryView({
 
                 <button
                   type="button"
-                  onClick={onOpenPassport}
-                  className="mt-4 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-stone-600 hover:text-[#181715]"
+                  onClick={onOpenOverview}
+                  className="mt-6 text-left text-xs font-medium text-zinc-400 underline underline-offset-4 hover:text-white"
                 >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Open Full Passport Booklet</span>
+                  Back to Wrapped Overview
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Bottom Deck Controls */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-5">
+        {/* Clean Bottom Slide Controls */}
+        <div className="relative z-10 flex items-center justify-between pt-4">
           <button
             type="button"
-            onClick={() => setAutoPlay((v) => !v)}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-md border border-stone-300 px-3.5 py-1.5 text-xs font-medium text-stone-700 hover:border-stone-500"
+            onClick={() => setIsPlaying((p) => !p)}
+            disabled={prefersReducedMotion}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#18181B] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800 disabled:opacity-40 whitespace-nowrap"
           >
-            {autoPlay ? (
+            {isPlaying ? (
               <>
                 <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Pause Auto-Play</span>
+                <span>Pause</span>
               </>
             ) : (
               <>
@@ -1054,27 +1039,21 @@ export function WrappedStoryView({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={goPrev}
               disabled={slideIndex === 0}
-              onClick={() => {
-                setAutoPlay(false);
-                setSlideIndex((prev) => Math.max(0, prev - 1));
-              }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-stone-300 px-3.5 py-1.5 text-xs font-medium text-[#181715] hover:border-stone-500 disabled:opacity-40"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-[#18181B] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800 disabled:opacity-35 whitespace-nowrap"
             >
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               <span>Previous</span>
             </button>
             <button
               type="button"
-              disabled={slideIndex === totalSlides - 1}
-              onClick={() => {
-                setAutoPlay(false);
-                setSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
-              }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-[#181715] px-4 py-1.5 text-xs font-medium text-[#F7F4EE] hover:bg-stone-800 disabled:opacity-40"
+              onClick={goNext}
+              disabled={slideIndex === SLIDE_META.length - 1}
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-35 whitespace-nowrap"
             >
-              <span>Next Slide</span>
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Next</span>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>

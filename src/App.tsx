@@ -9,10 +9,11 @@ import {
   DEFAULT_HOLDER_PROFILE,
   ImportStudio,
 } from './modules/log_ingestion';
-import { PassportBookView } from './modules/passport_book';
+import { WrappedOverviewView } from './modules/wrapped_overview';
 import { WrappedStoryView, type PublicWrapSnapshot } from './modules/wrapped_story';
 import { SessionLedgerView } from './modules/session_ledger';
 import { ExportModal } from './modules/passport_export';
+import { CliCommandModal } from './modules/cli_guide';
 import { formatCompactTokens, formatCurrencyUsd } from './core/utils/formatters';
 import { PROJECT_META } from './core/config/projectMeta';
 
@@ -65,34 +66,29 @@ function detectInitialRoute(): {
 export default function App() {
   const initial = useMemo(() => loadInitialState(), []);
   const initialRoute = useMemo(() => detectInitialRoute(), []);
-  const autostart = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
-  }, []);
 
   const [activeTab, setActiveTab] = useState<AppTab>(
-    initialRoute.compareSlug ? 'wrapped' : 'passport'
+    initialRoute.compareSlug ? 'story' : 'overview'
   );
   const [profile, setProfile] = useState<HolderProfile>(initial.profile);
   const [sources, setSources] = useState<ImportSource[]>(initial.sources);
   const [records, setRecords] = useState<SessionRecord[]>(initial.records);
   const [hideCosts, setHideCosts] = useState<boolean>(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [cliModalOpen, setCliModalOpen] = useState(false);
 
-  // Public shared wrap viewer state (/s/:slug)
   const [sharedSlug, setSharedSlug] = useState<string | null>(initialRoute.sharedSlug);
   const [sharedWrap, setSharedWrap] = useState<PublicWrapSnapshot | null>(null);
   const [sharedError, setSharedError] = useState<string | null>(null);
   const [compareSlug, setCompareSlug] = useState<string | null>(initialRoute.compareSlug);
 
-  // Loopback CLI auto-hydration: reads `#token=<hex>` once, strips from address bar, fetches /api/local-summary
+  // Loopback CLI auto-hydration: reads `#token=<hex>` once, strips fragment, fetches /api/local-summary
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash;
     const match = hash.match(/^#token=([a-f0-9]{32,128})$/i);
     if (!match) return;
     const token = match[1];
-    // Immediately strip secret fragment from URL bar (keeps token in memory only)
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
 
     fetch('/api/local-summary', {
@@ -113,14 +109,13 @@ export default function App() {
         setSources([source]);
         setRecords(data.records);
         if (data.noCost) setHideCosts(true);
-        setActiveTab('wrapped');
+        setActiveTab('story');
       })
       .catch(() => {
-        // Ignore when not running under local CLI loopback server
+        // Ignore outside loopback CLI server
       });
   }, []);
 
-  // Load shared public wrap when visiting /s/:slug
   useEffect(() => {
     if (!sharedSlug) return;
     fetch(`/api/wraps/${sharedSlug}`)
@@ -203,67 +198,67 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#181715]">
+    <div className="flex min-h-screen flex-col bg-[#09090B] text-[#FAFAFA]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={(tab) => exitSharedView(tab)}
-        onOpenExport={() => setExportOpen(true)}
+        onOpenCliModal={() => setCliModalOpen(true)}
       />
 
       <main className="flex-1">
         {sharedSlug ? (
-          <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+          <section className="mx-auto max-w-4xl px-5 py-14 sm:px-8">
             {sharedError ? (
-              <div className="rounded-xl border border-stone-200 bg-white p-8 text-center">
-                <h1 className="font-serif text-3xl font-medium text-[#181715]">
+              <div className="rounded-2xl bg-[#111114] p-10 text-center">
+                <h1 className="font-display text-3xl font-bold text-white">
                   Shared Wrapped Unavailable
                 </h1>
-                <p className="mt-2 text-sm text-stone-600">{sharedError}</p>
+                <p className="mt-2 text-sm text-zinc-400">{sharedError}</p>
                 <button
                   type="button"
-                  onClick={() => exitSharedView('import')}
-                  className="mt-6 rounded-md bg-[#1B365D] px-5 py-2.5 text-sm font-semibold text-[#F7F4EE] hover:bg-[#122644]"
+                  onClick={() => exitSharedView('overview')}
+                  className="mt-6 rounded-xl bg-[#FF5526] px-6 py-3 text-sm font-semibold text-white hover:bg-[#E04419]"
                 >
                   Create Your Own 2026 Wrapped
                 </button>
               </div>
             ) : sharedWrap ? (
-              <div className="rounded-xl border border-stone-200 bg-white p-7 sm:p-10">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4 text-xs text-stone-500">
+              <div className="rounded-[24px] bg-[#111114] p-8 sm:p-11">
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
                   <span className="font-mono">PUBLISHED 2026 WRAP · /s/{sharedSlug}</span>
                   <span className="font-mono">@{sharedWrap.handle}</span>
                 </div>
 
-                <h1 className="mt-5 font-serif text-4xl font-semibold text-[#181715]">
+                <h1 className="mt-6 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
                   {sharedWrap.fullName} — {formatCompactTokens(sharedWrap.totalTokens)} tokens
                 </h1>
-                <p className="mt-2 text-base font-medium text-[#1B365D]">
+                <p className="mt-2 font-display text-xl font-semibold text-[#FF5526]">
                   {sharedWrap.archetypeTitle}
                 </p>
-                <p className="mt-1 text-sm text-stone-600">{sharedWrap.archetypeReason}</p>
+                <p className="mt-1 text-sm text-zinc-400">{sharedWrap.archetypeReason}</p>
 
-                <dl className="mt-6 grid grid-cols-2 gap-4 border-y border-stone-200 py-5 sm:grid-cols-4">
+                <dl className="mt-8 grid grid-cols-2 gap-6 sm:grid-cols-4">
                   <div>
-                    <dt className="text-xs text-stone-500">Active Days</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold tabular-nums">
-                      {sharedWrap.activeDays} / 365
+                    <dt className="text-xs text-zinc-500">Active Days</dt>
+                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                      {sharedWrap.activeDays}/365
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-stone-500">Peak Streak</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                    <dt className="text-xs text-zinc-500">Peak Streak</dt>
+                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
                       {sharedWrap.longestStreakDays} days
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-stone-500">Cache Hit Rate</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold text-[#14532D] tabular-nums">
+                    <dt className="text-xs text-zinc-500">Cache Hit Rate</dt>
+                    <dd className="mt-1 font-mono text-2xl font-semibold text-[#10B981] tabular-nums">
                       {sharedWrap.cacheHitRatePct.toFixed(1)}%
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-stone-500">API-Equiv. Value</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                    <dt className="text-xs text-zinc-500">API-Equiv. Value</dt>
+                    <dd className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
                       {sharedWrap.hideCosts
                         ? 'Private'
                         : formatCurrencyUsd(sharedWrap.apiEquivalentUsd ?? 0)}
@@ -271,47 +266,50 @@ export default function App() {
                   </div>
                 </dl>
 
-                <div className="mt-6 flex flex-wrap items-center gap-3">
+                <div className="mt-9 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => exitSharedView('wrapped', sharedSlug)}
-                    className="rounded-md bg-[#1B365D] px-5 py-2.5 text-sm font-semibold text-[#F7F4EE] hover:bg-[#122644]"
+                    onClick={() => exitSharedView('story', sharedSlug)}
+                    className="rounded-xl bg-[#FF5526] px-5 py-3 text-sm font-semibold text-white hover:bg-[#E04419]"
                   >
                     Compare With Your Stack
                   </button>
                   <button
                     type="button"
                     onClick={() => exitSharedView('import')}
-                    className="rounded-md border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-[#181715] hover:border-stone-500"
+                    className="rounded-xl bg-[#18181B] px-5 py-3 text-sm font-medium text-zinc-100 hover:bg-zinc-800"
                   >
                     Generate Your Own Wrapped
                   </button>
                 </div>
               </div>
             ) : (
-              <p className="py-12 text-center text-sm text-stone-500">Loading shared Wrapped...</p>
+              <p className="py-12 text-center text-sm text-zinc-400">Loading shared Wrapped…</p>
             )}
           </section>
         ) : (
           <>
-            {activeTab === 'passport' && (
-              <PassportBookView
+            {activeTab === 'overview' && (
+              <WrappedOverviewView
                 profile={profile}
                 stats={stats}
-                initialOpen={autostart}
+                records={activeRecords}
                 onUpdateProfile={setProfile}
+                onStartStory={() => setActiveTab('story')}
+                onOpenCliModal={() => setCliModalOpen(true)}
+                onOpenExport={() => setExportOpen(true)}
                 onGoToImport={() => setActiveTab('import')}
               />
             )}
 
-            {activeTab === 'wrapped' && FEATURE_FLAGS.ENABLE_WRAPPED_STORY && (
+            {activeTab === 'story' && FEATURE_FLAGS.ENABLE_WRAPPED_STORY && (
               <WrappedStoryView
                 profile={profile}
                 stats={stats}
                 records={activeRecords}
                 hideCosts={hideCosts}
                 onToggleHideCosts={() => setHideCosts((v) => !v)}
-                onOpenPassport={() => setActiveTab('passport')}
+                onOpenOverview={() => setActiveTab('overview')}
                 onOpenExport={() => setExportOpen(true)}
                 onGoToImport={() => setActiveTab('import')}
                 initialCompareSlug={compareSlug}
@@ -326,12 +324,12 @@ export default function App() {
                 onRemoveSource={handleRemoveSource}
                 onLoadDemoPreset={handleLoadDemoPreset}
                 onClearAll={handleClearAll}
-                onViewPassport={() => setActiveTab('passport')}
-                onViewWrapped={() => setActiveTab('wrapped')}
+                onViewOverview={() => setActiveTab('overview')}
+                onViewStory={() => setActiveTab('story')}
               />
             )}
 
-            {activeTab === 'ledger' && FEATURE_FLAGS.ENABLE_LEDGER_VIEW && (
+            {activeTab === 'activity' && FEATURE_FLAGS.ENABLE_LEDGER_VIEW && (
               <SessionLedgerView
                 records={activeRecords}
                 stats={stats}
@@ -344,23 +342,30 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-stone-200/80 py-6 text-center text-xs text-stone-500">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6 lg:px-8">
+      <footer className="py-8 text-xs text-zinc-500">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <span>AgentPass 2026 · Hybrid Local-First AI Agents Wrapped</span>
+            <span>AgentWrapped 2026</span>
             <span aria-hidden="true">·</span>
             <a
               href={PROJECT_META.githubUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-mono text-[#1B365D] underline decoration-stone-300 underline-offset-4 hover:decoration-[#1B365D]"
+              className="font-mono text-zinc-400 underline underline-offset-4 hover:text-white"
             >
               github.com/{PROJECT_META.githubSlug}
             </a>
           </div>
-          <span>100% local parsing · Opt-in redacted share links with instant revocation</span>
+          <span>100% local parsing · Opt-in revocable share links</span>
         </div>
       </footer>
+
+      {cliModalOpen && (
+        <CliCommandModal
+          onClose={() => setCliModalOpen(false)}
+          onGoToImport={() => setActiveTab('import')}
+        />
+      )}
 
       {exportOpen && FEATURE_FLAGS.ENABLE_PASSPORT_EXPORT && (
         <ExportModal

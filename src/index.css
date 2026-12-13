@@ -1,52 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Fraunces", Georgia, Cambria, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  --color-paper: #F7F4EE;
-  --color-linen: #EFECE4;
-  --color-ink: #181715;
-  --color-muted: #57534E;
-  --color-navy: #1B365D;
-  --color-navy-deep: #0F1D33;
-  --color-foil: #C5A059;
-  --color-terracotta: #9A3412;
-  --color-forest: #14532D;
-  --color-bronze: #78350F;
 }
 
 @layer base {
   html {
+    background-color: #09090B;
+    color: #FAFAFA;
     font-family: var(--font-sans);
-    scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
-  h1, h2, h3 {
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
     text-wrap: balance;
-  }
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-.passport-binding-shadow {
-  background: linear-gradient(
-    90deg,
-    rgba(24, 23, 21, 0) 0%,
-    rgba(24, 23, 21, 0.04) 44%,
-    rgba(24, 23, 21, 0.12) 50%,
-    rgba(24, 23, 21, 0.04) 56%,
-    rgba(24, 23, 21, 0) 100%
-  );
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }

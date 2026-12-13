@@ -260,33 +260,35 @@ function renderDynamicOgSvg(p: PublishedWrapPayload): string {
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#1B365D"/>
-  <rect x="28" y="28" width="1144" height="574" rx="18" fill="#F7F4EE"/>
-  <rect x="44" y="44" width="1112" height="542" rx="12" fill="none" stroke="#D6CEC0" stroke-width="1.5"/>
+  <defs>
+    <radialGradient id="og-glow" cx="82%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#FF5526" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#09090B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#09090B"/>
+  <rect width="1200" height="630" fill="url(#og-glow)"/>
+  <circle cx="960" cy="315" r="145" fill="none" stroke="#FF5526" stroke-width="2" stroke-opacity="0.4"/>
+  <circle cx="960" cy="315" r="95" fill="none" stroke="#3B82F6" stroke-width="3" stroke-opacity="0.55"/>
 
-  <text x="84" y="106" font-family="ui-monospace, Menlo, monospace" font-size="18" fill="#6B655D" letter-spacing="3">AGENTPASS 2026 · VERIFIED LOCAL-FIRST WRAPPED</text>
-  <text x="1116" y="106" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="18" fill="#1B365D">${handle}</text>
+  <text x="80" y="92" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#A1A1AA" letter-spacing="3">AGENTWRAPPED · 2026</text>
+  <text x="1120" y="92" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#A1A1AA">${handle}</text>
 
-  <text x="84" y="182" font-family="Georgia, serif" font-size="38" fill="#181715">${title}</text>
-  <text x="84" y="294" font-family="Georgia, serif" font-size="96" font-weight="700" fill="#1B365D">${escapeXml(tokensText)}</text>
-  <text x="84" y="336" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" fill="#57534E">tokens processed across ${p.activeDays} active days · ${p.longestStreakDays}-day peak streak</text>
+  <text x="80" y="168" font-family="ui-sans-serif, system-ui, sans-serif" font-size="30" font-weight="600" fill="#E4E4E7">${title}</text>
+  <text x="80" y="294" font-family="ui-sans-serif, system-ui, sans-serif" font-size="114" font-weight="800" fill="#FAFAFA">${escapeXml(tokensText)}</text>
+  <text x="80" y="340" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" fill="#A1A1AA">tokens · ${p.activeDays} active days · ${p.longestStreakDays}-day peak streak</text>
 
-  <line x1="84" y1="376" x2="1116" y2="376" stroke="#E5DEC9" stroke-width="1.5"/>
+  <text x="80" y="422" font-family="ui-sans-serif, system-ui, sans-serif" font-size="32" font-weight="700" fill="#FF5526">${archetype}</text>
+  <text x="80" y="458" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" fill="#A1A1AA">${reason}</text>
 
-  <text x="84" y="420" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">ENGINEERING ARCHETYPE</text>
-  <text x="84" y="458" font-family="Georgia, serif" font-size="32" font-weight="600" fill="#181715">${archetype}</text>
-  <text x="84" y="490" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" fill="#57534E">${reason}</text>
+  <text x="80" y="548" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#71717A">github.com/abdullahsajid0/AgentWrapped</text>
 
-  <text x="740" y="420" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">LEAD AGENT</text>
-  <text x="740" y="456" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="600" fill="#181715">${leadAgent}</text>
+  <text x="740" y="514" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#71717A">LEAD AGENT</text>
+  <text x="740" y="548" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="600" fill="#FAFAFA">${leadAgent}</text>
 
-  <text x="740" y="514" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">CACHE HIT RATE</text>
-  <text x="740" y="546" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="700" fill="#14532D">${p.cacheHitRatePct.toFixed(1)}%</text>
-
-  <text x="84" y="546" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#78716C">github.com/abdullahsajid0/AgentWrapped</text>
-
-  <text x="955" y="514" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#78716C">API VALUE</text>
-  <text x="955" y="546" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="700" fill="#181715">${escapeXml(costText)}</text>
+  <text x="955" y="514" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#71717A">CACHE HIT · VALUE</text>
+  <text x="955" y="548" font-family="ui-monospace, Menlo, monospace" font-size="22" font-weight="700" fill="#10B981">${p.cacheHitRatePct.toFixed(1)}% · ${escapeXml(costText)}</text>
 </svg>`;
 }
 

@@ -15,6 +15,7 @@
     "url": "https://github.com/abdullahsajid0/AgentWrapped/issues"
   },
   "bin": {
+    "agentpass": "./bin/agent-wrapped.mjs",
     "agent-wrapped": "./bin/agent-wrapped.mjs",
     "ai-agents-wrapped": "./bin/agent-wrapped.mjs"
   },

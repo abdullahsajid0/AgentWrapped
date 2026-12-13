@@ -26,6 +26,11 @@ export function formatCurrencyUsd(value: number): string {
   return `$${safe.toFixed(2)}`;
 }
 
+export function formatPercent(value: number, decimals = 1): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  return `${safe.toFixed(decimals)}%`;
+}
+
 export function formatHourLabel(hour: number): string {
   const h = ((hour % 24) + 24) % 24;
   if (h === 0) return '12:00 AM';
