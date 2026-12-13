@@ -177,6 +177,11 @@ export default function App() {
     [activeRecords, profile]
   );
 
+  const handleReplaceParsedSource = (source: ImportSource, newRecords: SessionRecord[]) => {
+    setSources([source]);
+    setRecords(newRecords);
+  };
+
   const handleAddParsedSource = (source: ImportSource, newRecords: SessionRecord[]) => {
     // When user imports their first real file, replace demo sample automatically so their stats are pure
     setSources((prev) => {
@@ -323,7 +328,7 @@ export default function App() {
                 hideCosts={hideCosts}
                 onToggleHideCosts={() => setHideCosts((v) => !v)}
                 onUpdateProfile={setProfile}
-                onAddParsedSource={handleAddParsedSource}
+                onAddParsedSource={handleReplaceParsedSource}
                 onLoadDemoPreset={handleLoadDemoPreset}
                 onStartStory={() => setActiveTab('story')}
                 onGoToImport={() => setActiveTab('import')}

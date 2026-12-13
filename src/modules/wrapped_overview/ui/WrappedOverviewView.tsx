@@ -236,35 +236,34 @@ export function WrappedOverviewView({
 
   const handleQuickFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const file = files[0];
     let added = 0;
-    for (const file of Array.from(files)) {
-      try {
-        const text = await file.text();
-        const sourceId = `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const result = parseAgentLogText(text, sourceId);
-        if (result.records.length > 0) {
-          onAddParsedSource(
-            {
-              id: sourceId,
-              name: file.name,
-              format: result.formatLabel,
-              importedAt: new Date().toISOString(),
-              recordCount: result.records.length,
-              enabled: true,
-              kind: 'file',
-            },
-            result.records
-          );
-          added += result.records.length;
-        }
-      } catch {
-        // Ignore unreadable file
+    try {
+      const text = await file.text();
+      const sourceId = `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const result = parseAgentLogText(text, sourceId);
+      if (result.records.length > 0) {
+        onAddParsedSource(
+          {
+            id: sourceId,
+            name: file.name,
+            format: result.formatLabel,
+            importedAt: new Date().toISOString(),
+            recordCount: result.records.length,
+            enabled: true,
+            kind: 'file',
+          },
+          result.records
+        );
+        added = result.records.length;
       }
+    } catch {
+      // Ignore unreadable file
     }
     if (added > 0) {
       setUploadNotice({
         kind: 'success',
-        text: `Loaded ${added.toLocaleString('en-US')} local sessions.`,
+        text: `Loaded ${added.toLocaleString('en-US')} local sessions from ${file.name}.`,
       });
     } else {
       setUploadNotice({
@@ -317,7 +316,6 @@ export function WrappedOverviewView({
               ref={fileInputRef}
               type="file"
               accept=".json,.jsonl,.csv,.txt"
-              multiple
               className="sr-only"
               onChange={(e) => {
                 void handleQuickFileUpload(e.target.files);
