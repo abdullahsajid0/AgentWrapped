@@ -1,7 +1,7 @@
 {
   "name": "@abdullahsajid0/agent-wrap",
   "private": false,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Turn your local AI coding agent logs (Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Windsurf, OpenCode) into a 100% on-device 2026 Wrapped.",
   "license": "MIT",
   "keywords": [
@@ -26,16 +26,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/abdullahsajid0/AgentWrapped.git"
+    "url": "git+https://github.com/abdullahsajid0/AgentWrapped.git"
   },
   "homepage": "https://github.com/abdullahsajid0/AgentWrapped#readme",
   "bugs": {
     "url": "https://github.com/abdullahsajid0/AgentWrapped/issues"
   },
   "bin": {
-    "agent-wrap": "./bin/agent-wrapped.mjs",
-    "agent-wrapped": "./bin/agent-wrapped.mjs",
-    "ai-agents-wrapped": "./bin/agent-wrapped.mjs"
+    "agent-wrap": "bin/agent-wrapped.mjs",
+    "agent-wrapped": "bin/agent-wrapped.mjs",
+    "ai-agents-wrapped": "bin/agent-wrapped.mjs"
   },
   "scripts": {
     "dev": "tsx server.ts",
@@ -50,7 +50,6 @@
     "test": "tsx --test src/core/telemetry/telemetry.test.ts src/modules/log_ingestion/logic/parsers.test.ts src/modules/analytics_engine/logic/aggregator.test.ts src/modules/social_share/logic/shareUtils.test.ts src/modules/social_share/logic/exportPack.test.ts src/modules/social_share/logic/insightGenerator.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "lucide-react": "^0.546.0",
