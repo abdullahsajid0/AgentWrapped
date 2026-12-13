@@ -228,13 +228,12 @@ function traceRoundedRect(
 
 /**
  * Renders the exact Wrapped Poster onto an HTMLCanvasElement matching SocialPosterCard.
- * When `framed` is true (used for PDF export), frames the rounded card on a clean gallery
- * margin with soft specimen shadow so PDF viewers display the card cleanly instead of
- * stretching edge-to-edge full-screen.
+ * When `roundedClip` is true (default for PNG), clips to rounded card corners on a transparent
+ * canvas with zero outer background.
  */
 export function renderSocialPosterCanvas(
   opts: SocialPosterRenderOptions,
-  layout: { framed?: boolean } = {}
+  layout: { roundedClip?: boolean } = {}
 ): HTMLCanvasElement {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[0];
   const theme = PRINT_EDITIONS[opts.edition];
@@ -259,32 +258,15 @@ export function renderSocialPosterCanvas(
     opts.insights?.memeLines[0] ||
     `Peak coding velocity at ${opts.stats.peakHourLabel}.`;
 
-  if (layout.framed) {
-    // Clean gallery page surface with subtle margin + rounded card specimen shadow
-    ctx.fillStyle = '#F3F3F1';
-    ctx.fillRect(0, 0, W, H);
-    const margin = opts.format === 'x' ? 36 : 56;
-    const cardW = W - margin * 2;
-    const cardH = H - margin * 2;
-    const radius = opts.format === 'x' ? 24 : 32;
-
+  const roundedClip = layout.roundedClip ?? true;
+  if (roundedClip) {
+    ctx.clearRect(0, 0, W, H);
     ctx.save();
-    ctx.shadowColor = 'rgba(17, 17, 17, 0.16)';
-    ctx.shadowBlur = 36;
-    ctx.shadowOffsetY = 14;
-    traceRoundedRect(ctx, margin, margin, cardW, cardH, radius);
-    ctx.fillStyle = theme.bg;
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    traceRoundedRect(ctx, margin, margin, cardW, cardH, radius);
+    traceRoundedRect(ctx, 0, 0, W, H, opts.format === 'x' ? 32 : 44);
     ctx.clip();
-    ctx.translate(margin, margin);
-    ctx.scale(cardW / W, cardH / H);
   }
 
-  // Background paper fill
+  // Background card fill
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -579,7 +561,7 @@ export function renderSocialPosterCanvas(
     ctx.textAlign = 'left';
   }
 
-  if (layout.framed) {
+  if (roundedClip) {
     ctx.restore();
   }
 
@@ -587,29 +569,30 @@ export function renderSocialPosterCanvas(
 }
 
 /**
- * Renders a crisp high-resolution editorial print PNG poster tailored to
- * TikTok (1080×1920), LinkedIn (1080×1350), or X (1200×630) directly in-browser.
+ * Renders a crisp high-resolution rounded-edge PNG poster (transparent corners, no white backdrop)
+ * tailored to TikTok (1080×1920), LinkedIn (1080×1350), or X (1200×630) directly in-browser.
  */
 export function renderSocialPosterDataUrl(opts: SocialPosterRenderOptions): string {
-  const canvas = renderSocialPosterCanvas(opts, { framed: false });
+  const canvas = renderSocialPosterCanvas(opts, { roundedClip: true });
   return canvas.toDataURL('image/png');
 }
 
 /**
- * Exports a 1-page PDF matching the exact gallery-framed SocialPosterCard on screen.
+ * Exports a 1-page PDF of only the rounded card itself (vector rounded clipping path, no white outer bg).
  */
 export function exportSinglePosterPdf(opts: SocialPosterRenderOptions): {
   filename: string;
   byteLength: number;
 } {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
-  const canvas = renderSocialPosterCanvas(opts, { framed: true });
+  const canvas = renderSocialPosterCanvas(opts, { roundedClip: false });
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
   const pdfBytes = buildMultiPagePdf([
     {
       jpegBytes: dataUrlToUint8Array(jpegDataUrl),
       widthPx: spec.width,
       heightPx: spec.height,
+      cornerRadiusPt: opts.format === 'x' ? 16 : 22,
     },
   ]);
 

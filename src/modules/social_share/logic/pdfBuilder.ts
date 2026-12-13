@@ -8,6 +8,8 @@ export interface PdfJpegPage {
   readonly jpegBytes: Uint8Array;
   readonly widthPx: number;
   readonly heightPx: number;
+  /** Optional vector corner radius in PDF points for true transparent rounded card edges */
+  readonly cornerRadiusPt?: number;
 }
 
 const textEncoder = new TextEncoder();
@@ -95,7 +97,25 @@ export function buildMultiPagePdf(pages: readonly PdfJpegPage[]): Uint8Array {
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wPt} ${hPt}] /Resources << /XObject << /Im1 ${imageObj} 0 R >> >> /Contents ${contentObj} 0 R >>\nendobj\n`
     );
 
-    const drawCmd = `q\n${wPt} 0 0 ${hPt} 0 0 cm\n/Im1 Do\nQ\n`;
+    const r = Math.min(page.cornerRadiusPt ?? 0, wPt / 2, hPt / 2);
+    let clipCmd = '';
+    if (r > 0) {
+      const k = Number((r * 0.5522847498).toFixed(2));
+      const f = (n: number) => Number(n.toFixed(2));
+      clipCmd =
+        `${f(r)} 0 m\n` +
+        `${f(wPt - r)} 0 l\n` +
+        `${f(wPt - r + k)} 0 ${f(wPt)} ${f(r - k)} ${f(wPt)} ${f(r)} c\n` +
+        `${f(wPt)} ${f(hPt - r)} l\n` +
+        `${f(wPt)} ${f(hPt - r + k)} ${f(wPt - r + k)} ${f(hPt)} ${f(wPt - r)} ${f(hPt)} c\n` +
+        `${f(r)} ${f(hPt)} l\n` +
+        `${f(r - k)} ${f(hPt)} 0 ${f(hPt - r + k)} 0 ${f(hPt - r)} c\n` +
+        `0 ${f(r)} l\n` +
+        `0 ${f(r - k)} ${f(r - k)} 0 ${f(r)} 0 c\n` +
+        `h W n\n`;
+    }
+
+    const drawCmd = `q\n${clipCmd}${wPt} 0 0 ${hPt} 0 0 cm\n/Im1 Do\nQ\n`;
     const drawBytes = encodeAscii(drawCmd);
 
     beginObj(contentObj);

@@ -46,8 +46,8 @@ export interface StoryDeckRenderOptions {
   hideCosts?: boolean;
   insights?: WrappedInsights;
   activeLine?: string;
-  /** Frames each slide as a rounded card on a gallery page margin for PDF export */
-  framed?: boolean;
+  /** Clips the canvas to rounded corners on a transparent background (used for PNG exports) */
+  roundedClip?: boolean;
 }
 
 interface SlidePalette {
@@ -302,39 +302,19 @@ export function renderStorySlideCanvas(
     ? `@${opts.profile.handle.replace(/^@/, '')}`
     : 'ON-DEVICE';
 
-  // Gallery framing for PDF export so slides appear as exact rounded cards, not edge-to-edge full-screen
-  if (opts.framed) {
-    ctx.fillStyle = '#F3F3F1';
-    ctx.fillRect(0, 0, W, H);
-    const margin = isWide ? 36 : 56;
-    const cardW = W - margin * 2;
-    const cardH = H - margin * 2;
-    const radius = isWide ? 24 : 32;
-
-    const traceCard = () => {
-      ctx.beginPath();
-      ctx.moveTo(margin + radius, margin);
-      ctx.arcTo(margin + cardW, margin, margin + cardW, margin + cardH, radius);
-      ctx.arcTo(margin + cardW, margin + cardH, margin, margin + cardH, radius);
-      ctx.arcTo(margin, margin + cardH, margin, margin, radius);
-      ctx.arcTo(margin, margin, margin + cardW, margin, radius);
-      ctx.closePath();
-    };
-
+  const useRoundedClip = opts.roundedClip ?? false;
+  if (useRoundedClip) {
+    const r = isWide ? 32 : 44;
+    ctx.clearRect(0, 0, W, H);
     ctx.save();
-    ctx.shadowColor = 'rgba(17, 17, 17, 0.16)';
-    ctx.shadowBlur = 36;
-    ctx.shadowOffsetY = 14;
-    traceCard();
-    ctx.fillStyle = palette.bg;
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    traceCard();
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.arcTo(W, 0, W, H, r);
+    ctx.arcTo(W, H, 0, H, r);
+    ctx.arcTo(0, H, 0, 0, r);
+    ctx.arcTo(0, 0, W, 0, r);
+    ctx.closePath();
     ctx.clip();
-    ctx.translate(margin, margin);
-    ctx.scale(cardW / W, cardH / H);
   }
 
   // Background fill & editorial registration border
@@ -936,7 +916,7 @@ export function renderStorySlideCanvas(
     }
   }
 
-  if (opts.framed) {
+  if (useRoundedClip) {
     ctx.restore();
   }
 
@@ -965,12 +945,13 @@ export function exportStoryDeckPdf(opts: StoryDeckRenderOptions): {
 } {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
   const pages = STORY_DECK_SLIDES.map((slide) => {
-    const canvas = renderStorySlideCanvas(slide.index, { ...opts, framed: true });
+    const canvas = renderStorySlideCanvas(slide.index, { ...opts, roundedClip: false });
     const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
     return {
       jpegBytes: dataUrlToUint8Array(jpegDataUrl),
       widthPx: spec.width,
       heightPx: spec.height,
+      cornerRadiusPt: opts.format === 'x' ? 16 : 22,
     };
   });
 
@@ -995,7 +976,7 @@ export function exportCarouselZipPack(opts: StoryDeckRenderOptions): {
 } {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
   const entries = STORY_DECK_SLIDES.map((slide) => {
-    const canvas = renderStorySlideCanvas(slide.index, opts);
+    const canvas = renderStorySlideCanvas(slide.index, { ...opts, roundedClip: true });
     const pngDataUrl = canvas.toDataURL('image/png');
     return {
       name: `${slide.slug}-${spec.filenameTag}.png`,
@@ -1023,7 +1004,7 @@ export function exportSingleDeckSlidePng(
 ): string {
   const spec = SOCIAL_FORMATS.find((f) => f.id === opts.format) ?? SOCIAL_FORMATS[1];
   const slide = STORY_DECK_SLIDES[slideIndex] ?? STORY_DECK_SLIDES[0];
-  const canvas = renderStorySlideCanvas(slide.index, opts);
+  const canvas = renderStorySlideCanvas(slide.index, { ...opts, roundedClip: true });
   const dataUrl = canvas.toDataURL('image/png');
 
   const a = document.createElement('a');
