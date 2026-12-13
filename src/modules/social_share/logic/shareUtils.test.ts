@@ -4,13 +4,13 @@ import { buildTailoredCliCommand, buildSocialCaption } from './shareUtils';
 import { createDemoBundle, DEFAULT_HOLDER_PROFILE } from '../../log_ingestion/data/demoDatasets';
 import { aggregateSessionRecords } from '../../analytics_engine/logic/aggregator';
 
-test('buildTailoredCliCommand outputs clean default npx -y github:abdullahsajid0/AgentWrapped when all agents are selected', () => {
+test('buildTailoredCliCommand outputs clean default npx agent-wrap@latest when all agents are selected', () => {
   const cmd = buildTailoredCliCommand({
     source: 'npx',
     selectedAgents: ['antigravity', 'claude-code', 'codex', 'gemini-cli', 'cursor', 'windsurf', 'opencode'],
     allAgentCount: 7,
   });
-  assert.equal(cmd, 'npx -y github:abdullahsajid0/AgentWrapped');
+  assert.equal(cmd, 'npx agent-wrap@latest');
 });
 
 test('buildTailoredCliCommand includes tailored --agents, --no-cost, and --out flags for specific stacks', () => {
@@ -21,7 +21,7 @@ test('buildTailoredCliCommand includes tailored --agents, --no-cost, and --out f
     hideCosts: true,
     jsonOnly: true,
   });
-  assert.equal(cmd, 'npx -y github:abdullahsajid0/AgentWrapped --agents claude-code,codex --no-cost --out my-2026-wrapped.json');
+  assert.equal(cmd, 'npx agent-wrap@latest --agents claude-code,codex --no-cost --out my-2026-wrapped.json');
 
   const ghCmd = buildTailoredCliCommand({
     source: 'github',
@@ -42,7 +42,7 @@ test('buildSocialCaption generates tailored copy for TikTok, LinkedIn, and X wit
     cacheHitRatePct: 68.4,
     archetypeTitle: 'The Polyglot Nomad',
   });
-  assert.ok(tiktok.includes('npx -y github:abdullahsajid0/AgentWrapped'));
+  assert.ok(tiktok.includes('npx agent-wrap@latest'));
   assert.ok(tiktok.includes('#AgentWrapped'));
   assert.equal(tiktok.includes('Aarav'), false);
 

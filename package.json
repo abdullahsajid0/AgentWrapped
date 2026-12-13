@@ -2,7 +2,25 @@
   "name": "agent-wrap",
   "private": false,
   "version": "1.0.0",
+  "description": "Turn your local AI coding agent logs (Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Windsurf, OpenCode) into a 100% on-device 2026 Wrapped.",
+  "license": "MIT",
+  "keywords": [
+    "ai",
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "gemini-cli",
+    "wrapped",
+    "cli"
+  ],
   "type": "module",
+  "files": [
+    "bin/",
+    "dist/",
+    "README.md",
+    "SKILL.md"
+  ],
   "engines": {
     "node": ">=22.5.0"
   },
@@ -25,6 +43,7 @@
     "scan": "node bin/agent-wrapped.mjs",
     "build:cli": "esbuild cli/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=bin/agent-wrapped.mjs",
     "build": "npm run build:cli && vite build",
+    "prepublishOnly": "npm run build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
