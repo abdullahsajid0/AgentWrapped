@@ -1,7 +1,7 @@
 {
   "name": "@abdullahsajid0/agent-wrap",
   "private": false,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Turn your local AI coding agent logs (Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Windsurf, OpenCode) into a 100% on-device 2026 Wrapped.",
   "license": "MIT",
   "keywords": [
