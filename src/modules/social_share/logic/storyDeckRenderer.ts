@@ -951,7 +951,6 @@ export function exportStoryDeckPdf(opts: StoryDeckRenderOptions): {
       jpegBytes: dataUrlToUint8Array(jpegDataUrl),
       widthPx: spec.width,
       heightPx: spec.height,
-      cornerRadiusPt: opts.format === 'x' ? 16 : 22,
     };
   });
 

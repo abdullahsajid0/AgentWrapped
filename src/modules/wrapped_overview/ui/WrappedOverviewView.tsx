@@ -88,6 +88,7 @@ export function WrappedOverviewView({
     null
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const integrity = useMemo(
     () => buildIntegrityReport(records, stats.longestStreakDays),
@@ -510,74 +511,142 @@ export function WrappedOverviewView({
               )}
             </div>
 
-            {/* Minimal Identity & Privacy Strip (No custom sentence box) */}
-            <div className="mt-8 border-t border-[#EAEAEA] pt-6">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-[#111111] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                    GRADE {insights.builderGrade}
-                  </span>
-                  <span className="text-xs font-medium text-[#525252]">
-                    {insights.gradeLabel}
-                  </span>
+            {/* Highlighted Identity & Personalization Card */}
+            {(() => {
+              const isDefaultIdentity =
+                profile.fullName.trim() === 'John Doe' || profile.handle.trim() === 'johndoe';
+              const initials = (profile.fullName.trim() || 'AW')
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() ?? '')
+                .join('');
+
+              return (
+                <div
+                  className={`mt-6 rounded-2xl border p-4 transition-all ${
+                    isDefaultIdentity
+                      ? 'border-[#1841C4]/45 bg-[#F8FAFF] shadow-sm'
+                      : 'border-[#E5E5E5] bg-white shadow-xs'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
+                          isDefaultIdentity
+                            ? 'bg-[#1841C4] text-white'
+                            : 'bg-[#111111] text-white'
+                        }`}
+                      >
+                        {initials || 'AW'}
+                      </span>
+                      <div>
+                        <span className="text-xs font-semibold text-[#111111]">
+                          3. Personalize your card
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-[#111111] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                        GRADE {insights.builderGrade}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#525252]">
+                        {insights.gradeLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isDefaultIdentity ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#EEF2FF] px-3 py-1.5 text-[11px]">
+                      <span className="font-medium text-[#1841C4]">
+                        Using demo name — swap in yours before exporting.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateProfile({ ...profile, fullName: '', handle: '' });
+                          nameInputRef.current?.focus();
+                        }}
+                        className="font-semibold text-[#1841C4] underline underline-offset-2 hover:text-[#13349F] whitespace-nowrap"
+                      >
+                        Clear default
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#126E4D]">
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                      <span>Card personalized for {profile.fullName.trim() || 'you'}</span>
+                    </p>
+                  )}
+
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-[#525252]">Your Name</span>
+                      <input
+                        ref={nameInputRef}
+                        type="text"
+                        autoComplete="name"
+                        value={profile.fullName}
+                        onChange={(e) => onUpdateProfile({ ...profile, fullName: e.target.value })}
+                        placeholder="Ada Lovelace"
+                        className="mt-1 w-full rounded-xl border border-[#D4D4D4] bg-white px-3.5 py-2.5 text-sm font-medium text-[#111111] transition-colors hover:border-[#A3A3A3] focus:border-[#1841C4]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-[#525252]">Your @Handle</span>
+                      <div className="mt-1 flex items-center rounded-xl border border-[#D4D4D4] bg-white px-3.5 py-2.5 transition-colors hover:border-[#A3A3A3] focus-within:border-[#1841C4] focus-within:ring-2 focus-within:ring-[#1841C4]">
+                        <span className="mr-1 font-mono text-sm font-medium text-[#737373]" aria-hidden="true">
+                          @
+                        </span>
+                        <input
+                          type="text"
+                          autoComplete="username"
+                          value={profile.handle}
+                          onChange={(e) =>
+                            onUpdateProfile({ ...profile, handle: e.target.value.replace(/^@/, '') })
+                          }
+                          placeholder="handle"
+                          className="w-full bg-transparent font-mono text-sm font-medium text-[#111111] focus:outline-none"
+                        />
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEA] pt-3">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[#525252]">
+                      <input
+                        type="checkbox"
+                        checked={hideCosts}
+                        onChange={onToggleHideCosts}
+                        className="h-3.5 w-3.5 accent-[#1841C4]"
+                      />
+                      <span>Hide $ spend</span>
+                    </label>
+
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={onStartStory}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1841C4] hover:text-[#13349F]"
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>8-Slide Story</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onGoToImport}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#737373] hover:text-[#111111]"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Logs &amp; Charts</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#525252]">
-                  <input
-                    type="checkbox"
-                    checked={hideCosts}
-                    onChange={onToggleHideCosts}
-                    className="h-3.5 w-3.5 accent-[#1841C4]"
-                  />
-                  <span>Hide $ spend</span>
-                </label>
-              </div>
-
-              <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="text-[11px] font-medium text-[#737373]">Name</span>
-                  <input
-                    type="text"
-                    value={profile.fullName}
-                    onChange={(e) => onUpdateProfile({ ...profile, fullName: e.target.value })}
-                    placeholder="John Doe"
-                    className="mt-1 w-full rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs text-[#111111] focus:border-[#111111]"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-medium text-[#737373]">@Handle</span>
-                  <input
-                    type="text"
-                    value={profile.handle}
-                    onChange={(e) =>
-                      onUpdateProfile({ ...profile, handle: e.target.value.replace(/^@/, '') })
-                    }
-                    placeholder="johndoe"
-                    className="mt-1 w-full rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 font-mono text-xs text-[#111111] focus:border-[#111111]"
-                  />
-                </label>
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={onStartStory}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1841C4] hover:text-[#13349F]"
-                >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Play 8-Slide Story</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onGoToImport}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#737373] hover:text-[#111111]"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Logs &amp; Charts</span>
-                </button>
-              </div>
-            </div>
+              );
+            })()}
           </div>
 
           {/* RIGHT 7 COLS: Minimal Gallery Wrapped Stage */}

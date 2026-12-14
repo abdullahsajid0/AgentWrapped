@@ -578,7 +578,8 @@ export function renderSocialPosterDataUrl(opts: SocialPosterRenderOptions): stri
 }
 
 /**
- * Exports a 1-page PDF of only the rounded card itself (vector rounded clipping path, no white outer bg).
+ * Exports a 1-page PDF filling the full MediaBox with the card background (so PDF viewers
+ * never show white outer corner triangles) while preserving the rounded inner frame.
  */
 export function exportSinglePosterPdf(opts: SocialPosterRenderOptions): {
   filename: string;
@@ -592,7 +593,6 @@ export function exportSinglePosterPdf(opts: SocialPosterRenderOptions): {
       jpegBytes: dataUrlToUint8Array(jpegDataUrl),
       widthPx: spec.width,
       heightPx: spec.height,
-      cornerRadiusPt: opts.format === 'x' ? 16 : 22,
     },
   ]);
 
